@@ -59,9 +59,7 @@ export async function handler(event: HttpApiEvent): Promise<HttpApiResponse> {
   const path = event.rawPath ?? event.requestContext.http.path;
 
   try {
-    if (method === "OPTIONS") {
-      return { statusCode: 204, headers: corsHeaders, body: "" };
-    }
+    if (method === "OPTIONS") return { statusCode: 204, headers: corsHeaders, body: "" };
 
     if (method === "GET" && path === "/health") {
       return response(200, {

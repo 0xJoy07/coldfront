@@ -1,0 +1,112 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Blanket Run API - Lambda, API Gateway HTTP API and Cognito JWT authorization.
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedPattern: '^[a-z0-9-]+$'
+  CognitoUserPoolId:
+    Type: String
+    Description: Existing Cognito User Pool ID in this AWS region.
+  CognitoAppClientId:
+    Type: String
+    Description: App client ID accepted by the HTTP API JWT authorizer.
+  AllowedOrigins:
+    Type: CommaDelimitedList
+    Default: http://localhost:5173
+    Description: Comma-separated frontend origins allowed by CORS.
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Timeout: 15
+    MemorySize: 256
+    Architectures:
+      - arm64
+    Environment:
+      Variables:
+        ENVIRONMENT: !Ref Environment
+        CORS_ALLOW_ORIGIN: !Select [0, !Ref AllowedOrigins]
+
+Resources:
+  BlanketRunHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: !Ref Environment
+      CorsConfiguration:
+        AllowOrigins: !Ref AllowedOrigins
+        AllowHeaders:
+          - authorization
+          - content-type
+          - idempotency-key
+        AllowMethods:
+          - GET
+          - POST
+          - PATCH
+          - DELETE
+          - OPTIONS
+        MaxAge: 600
+      Auth:
+        DefaultAuthorizer: CognitoJwtAuthorizer
+        Authorizers:
+          CognitoJwtAuthorizer:
+            IdentitySource: "$request.header.Authorization"
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${CognitoUserPoolId}"
+              audience:
+                - !Ref CognitoAppClientId
+
+  BlanketRunApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "blanket-run-api-${Environment}"
+      CodeUri: ../backend/
+      Handler: src/index.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Sub "blanket-run-users-${Environment}"
+        - DynamoDBCrudPolicy:
+            TableName: !Sub "blanket-run-collection-points-${Environment}"
+        - DynamoDBCrudPolicy:
+            TableName: !Sub "blanket-run-shelters-${Environment}"
+        - DynamoDBCrudPolicy:
+            TableName: !Sub "blanket-run-shelter-needs-${Environment}"
+        - DynamoDBCrudPolicy:
+            TableName: !Sub "blanket-run-inventory-bundles-${Environment}"
+        - DynamoDBCrudPolicy:
+            TableName: !Sub "blanket-run-claims-${Environment}"
+        - DynamoDBCrudPolicy:
+            TableName: !Sub "blanket-run-idempotency-${Environment}"
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BlanketRunHttpApi
+            Path: /health
+            Method: GET
+            Auth:
+              Authorizer: NONE
+        ApiRoutes:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BlanketRunHttpApi
+            Path: /v1/{proxy+}
+            Method: ANY
+
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - src/index.ts
+        Target: es2022
+        Sourcemap: true
+        Minify: true
+
+Outputs:
+  ApiBaseUrl:
+    Description: Base URL for the deployed Blanket Run HTTP API.
+    Value: !Sub "https://${BlanketRunHttpApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}"
+  ApiFunctionName:
+    Value: !Ref BlanketRunApiFunction

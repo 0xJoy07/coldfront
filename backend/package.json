@@ -10,7 +10,9 @@
     "db:reset:local": "npm run db:create:local && npm run db:seed:local",
     "db:test:claim-race": "tsx src/db/test-claim-concurrency.ts",
     "db:test:matching": "tsx src/db/test-matching-local.ts",
+    "db:test:api": "tsx src/db/api-smoke-test.ts",
     "typecheck": "tsc --noEmit",
+    "build": "tsc",
     "db:list:local": "tsx src/db/list-local-tables.ts"
   },
   "dependencies": {
