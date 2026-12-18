@@ -9,7 +9,7 @@
     "db:reset:local": "npm run db:create:local && npm run db:seed:local",
     "db:test:claim-race": "tsx src/db/test-claim-concurrency.ts",
     "typecheck": "tsc --noEmit",
-    "db:list:local": "aws dynamodb list-tables --endpoint-url http://localhost:8000 --region ap-south-1"
+    "db:list:local": "tsx src/db/list-local-tables.ts"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.800.0",
