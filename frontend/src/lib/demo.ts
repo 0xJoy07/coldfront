@@ -47,8 +47,54 @@ export function matches(b:Bundle, data:Data) {
   return data.needs.filter(n=>b.status==='Available' && n.item===b.item && remaining(n,data.bundles)>=b.qty)
     .sort((a,c)=>Number(c.urgent)-Number(a.urgent) || Number(c.area===b.area)-Number(a.area===b.area))
 }
-export function readData():Data {
+function cloneSample(): Data {
+  return {
+    bundles: sample.bundles.map(bundle => ({ ...bundle })),
+    needs: sample.needs.map(need => ({ ...need })),
+  }
+}
+
+function isData(value: unknown): value is Data {
+  if (!value || typeof value !== 'object') return false
+  const candidate = value as { bundles?: unknown; needs?: unknown }
+  if (!Array.isArray(candidate.bundles) || !Array.isArray(candidate.needs)) return false
+
+  const validBundles = candidate.bundles.every((value: unknown) => {
+    if (!value || typeof value !== 'object') return false
+    const bundle = value as Partial<Bundle>
+    return Number.isInteger(bundle.id) &&
+      typeof bundle.area === 'string' &&
+      items.includes(bundle.item ?? '') &&
+      Number.isInteger(bundle.qty) && (bundle.qty ?? 0) > 0 &&
+      states.includes(bundle.status as Bundle['status']) &&
+      (bundle.need === undefined || Number.isInteger(bundle.need))
+  })
+
+  const validNeeds = candidate.needs.every((value: unknown) => {
+    if (!value || typeof value !== 'object') return false
+    const need = value as Partial<Need>
+    return Number.isInteger(need.id) &&
+      typeof need.area === 'string' &&
+      items.includes(need.item ?? '') &&
+      Number.isInteger(need.qty) && (need.qty ?? 0) > 0 &&
+      typeof need.urgent === 'boolean'
+  })
+
+  return validBundles && validNeeds
+}
+
+export function readData(): Data {
   const raw = localStorage.getItem('cf.demo.v1')
-  return raw ? JSON.parse(raw) : sample
+  if (!raw) return cloneSample()
+
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (isData(parsed)) return parsed
+  } catch {
+    // Fall back to demo fixtures when browser storage contains invalid JSON.
+  }
+
+  console.warn('Saved demo data is invalid; loading the sample workspace instead.')
+  return cloneSample()
 }
 

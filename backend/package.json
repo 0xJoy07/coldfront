@@ -8,7 +8,7 @@
     "dev:db:list": "tsx scripts/local/list-local-tables.ts",
     "dev:db:seed": "tsx scripts/local/seed-local-data.ts",
     "dev:db:seed:bundle": "tsx scripts/local/seed-available-bundle.ts",
-    "dev:db:reset": "npm run dev:db:create && npm run dev:db:seed",
+    "dev:db:reset": "tsx scripts/local/reset-local-tables.ts && npm run dev:db:create && npm run dev:db:seed && npm run dev:db:seed:bundle",
     "test:unit:api": "tsx tests/unit/api-smoke-test.ts",
     "test:integration:claim-race": "tsx tests/integration/claim-concurrency.test.ts",
     "test:integration:matching": "tsx tests/integration/matching.test.ts",

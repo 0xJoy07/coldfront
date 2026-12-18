@@ -55,7 +55,7 @@ From the repository root in PowerShell:
 cd backend
 npm ci
 npm run typecheck
-npm run db:test:api
+npm run test:unit:api
 npm run build
 cd ..
 sam validate --lint --template-file infrastructure/template.yaml
