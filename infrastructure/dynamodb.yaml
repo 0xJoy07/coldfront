@@ -1,0 +1,212 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Blanket Run DynamoDB data layer. Separate tables keep the MVP model explicit;
+  conditional writes and TransactWriteItems enforce reservation consistency.
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedPattern: '^[a-z0-9-]+$'
+    Description: Environment suffix used in DynamoDB table names.
+
+Resources:
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'blanket-run-users-\${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: userId, AttributeType: S }
+        - { AttributeName: orgRolePk, AttributeType: S }
+        - { AttributeName: roleUserSk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: userId, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: byOrganizationRole
+          KeySchema:
+            - { AttributeName: orgRolePk, KeyType: HASH }
+            - { AttributeName: roleUserSk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification: { SSEEnabled: true }
+
+  CollectionPointsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'blanket-run-collection-points-\${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: collectionPointId, AttributeType: S }
+        - { AttributeName: regionId, AttributeType: S }
+        - { AttributeName: statusPointSk, AttributeType: S }
+        - { AttributeName: managerId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: collectionPointId, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: byRegionAndStatus
+          KeySchema:
+            - { AttributeName: regionId, KeyType: HASH }
+            - { AttributeName: statusPointSk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: byManager
+          KeySchema:
+            - { AttributeName: managerId, KeyType: HASH }
+            - { AttributeName: collectionPointId, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification: { SSEEnabled: true }
+
+  SheltersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'blanket-run-shelters-\${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: shelterId, AttributeType: S }
+        - { AttributeName: regionId, AttributeType: S }
+        - { AttributeName: statusShelterSk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: shelterId, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: byRegionAndStatus
+          KeySchema:
+            - { AttributeName: regionId, KeyType: HASH }
+            - { AttributeName: statusShelterSk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification: { SSEEnabled: true }
+
+  ShelterNeedsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'blanket-run-shelter-needs-\${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      StreamSpecification: { StreamViewType: NEW_AND_OLD_IMAGES }
+      AttributeDefinitions:
+        - { AttributeName: needId, AttributeType: S }
+        - { AttributeName: shelterId, AttributeType: S }
+        - { AttributeName: shelterNeedSk, AttributeType: S }
+        - { AttributeName: regionCategoryStatus, AttributeType: S }
+        - { AttributeName: priorityNeedSk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: needId, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: byShelterAndStatus
+          KeySchema:
+            - { AttributeName: shelterId, KeyType: HASH }
+            - { AttributeName: shelterNeedSk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: byRegionCategoryStatus
+          KeySchema:
+            - { AttributeName: regionCategoryStatus, KeyType: HASH }
+            - { AttributeName: priorityNeedSk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification: { SSEEnabled: true }
+
+  InventoryBundlesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'blanket-run-inventory-bundles-\${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      StreamSpecification: { StreamViewType: NEW_AND_OLD_IMAGES }
+      AttributeDefinitions:
+        - { AttributeName: bundleId, AttributeType: S }
+        - { AttributeName: regionCategoryStatus, AttributeType: S }
+        - { AttributeName: createdBundleSk, AttributeType: S }
+        - { AttributeName: collectionPointId, AttributeType: S }
+        - { AttributeName: statusBundleSk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: bundleId, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: byRegionCategoryStatus
+          KeySchema:
+            - { AttributeName: regionCategoryStatus, KeyType: HASH }
+            - { AttributeName: createdBundleSk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: byCollectionPoint
+          KeySchema:
+            - { AttributeName: collectionPointId, KeyType: HASH }
+            - { AttributeName: statusBundleSk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification: { SSEEnabled: true }
+
+  ClaimsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'blanket-run-claims-\${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      StreamSpecification: { StreamViewType: NEW_AND_OLD_IMAGES }
+      AttributeDefinitions:
+        - { AttributeName: claimId, AttributeType: S }
+        - { AttributeName: volunteerId, AttributeType: S }
+        - { AttributeName: volunteerClaimSk, AttributeType: S }
+        - { AttributeName: shelterId, AttributeType: S }
+        - { AttributeName: shelterClaimSk, AttributeType: S }
+        - { AttributeName: bundleId, AttributeType: S }
+        - { AttributeName: bundleClaimSk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: claimId, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: byVolunteer
+          KeySchema:
+            - { AttributeName: volunteerId, KeyType: HASH }
+            - { AttributeName: volunteerClaimSk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: byShelter
+          KeySchema:
+            - { AttributeName: shelterId, KeyType: HASH }
+            - { AttributeName: shelterClaimSk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: byBundle
+          KeySchema:
+            - { AttributeName: bundleId, KeyType: HASH }
+            - { AttributeName: bundleClaimSk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification: { SSEEnabled: true }
+
+  IdempotencyTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub 'blanket-run-idempotency-\${Environment}'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: idempotencyKey, AttributeType: S }
+      KeySchema:
+        - { AttributeName: idempotencyKey, KeyType: HASH }
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+      SSESpecification: { SSEEnabled: true }
+
+Outputs:
+  UsersTableName:
+    Description: DynamoDB table for user profiles.
+    Value: !Ref UsersTable
+  CollectionPointsTableName:
+    Description: DynamoDB table for collection points.
+    Value: !Ref CollectionPointsTable
+  SheltersTableName:
+    Description: DynamoDB table for shelters.
+    Value: !Ref SheltersTable
+  ShelterNeedsTableName:
+    Description: DynamoDB table for shelter needs.
+    Value: !Ref ShelterNeedsTable
+  InventoryBundlesTableName:
+    Description: DynamoDB table for inventory bundles.
+    Value: !Ref InventoryBundlesTable
+  ClaimsTableName:
+    Description: DynamoDB table for claims.
+    Value: !Ref ClaimsTable
+  IdempotencyTableName:
+    Description: DynamoDB table for idempotency records.
+    Value: !Ref IdempotencyTable
