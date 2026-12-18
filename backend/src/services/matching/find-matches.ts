@@ -1,0 +1,190 @@
+import { GetCommand, QueryCommand, type QueryCommandInput } from "@aws-sdk/lib-dynamodb";
+import { db, tableName } from "../db/client.js";
+
+export type ItemCategory = "BLANKET" | "JACKET";
+export type NeedPriority = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+
+type Location = { lat: number; lng: number };
+
+type InventoryBundle = {
+  bundleId: string;
+  collectionPointId: string;
+  category: ItemCategory;
+  quantity: number;
+  condition?: "NEW" | "GOOD" | "USABLE";
+  status: string;
+  regionId: string;
+  location: Location;
+};
+
+type ShelterNeed = {
+  needId: string;
+  shelterId: string;
+  category: ItemCategory;
+  remainingQty: number;
+  priority: NeedPriority;
+  neededBy?: string;
+  status: string;
+};
+
+type Shelter = {
+  shelterId: string;
+  name: string;
+  status: string;
+  location: Location;
+};
+
+export type BundleMatch = {
+  bundleId: string;
+  collectionPointId: string;
+  needId: string;
+  shelterId: string;
+  shelterName: string;
+  category: ItemCategory;
+  quantity: number;
+  remainingNeed: number;
+  priority: NeedPriority;
+  distanceKm: number;
+  neededBy?: string;
+};
+
+type FindMatchesOptions = {
+  regionId: string;
+  categories?: ItemCategory[];
+  maxDistanceKm?: number;
+};
+
+const priorityRank: Record<NeedPriority, number> = {
+  CRITICAL: 0,
+  HIGH: 1,
+  MEDIUM: 2,
+  LOW: 3,
+};
+
+async function queryPartition<T>(
+  logicalTable: "inventory-bundles" | "shelter-needs",
+  partitionValue: string,
+): Promise<T[]> {
+  const items: T[] = [];
+  let exclusiveStartKey: QueryCommandInput["ExclusiveStartKey"];
+
+  do {
+    const result = await db.send(new QueryCommand({
+      TableName: tableName(logicalTable),
+      IndexName: "byRegionCategoryStatus",
+      KeyConditionExpression: "#partitionKey = :partitionValue",
+      ExpressionAttributeNames: { "#partitionKey": "regionCategoryStatus" },
+      ExpressionAttributeValues: { ":partitionValue": partitionValue },
+      ExclusiveStartKey: exclusiveStartKey,
+    }));
+
+    items.push(...((result.Items ?? []) as T[]));
+    exclusiveStartKey = result.LastEvaluatedKey;
+  } while (exclusiveStartKey);
+
+  return items;
+}
+
+function haversineKm(from: Location, to: Location): number {
+  const radians = (degrees: number) => (degrees * Math.PI) / 180;
+  const earthRadiusKm = 6371;
+  const latitudeDelta = radians(to.lat - from.lat);
+  const longitudeDelta = radians(to.lng - from.lng);
+  const a =
+    Math.sin(latitudeDelta / 2) ** 2 +
+    Math.cos(radians(from.lat)) *
+      Math.cos(radians(to.lat)) *
+      Math.sin(longitudeDelta / 2) ** 2;
+
+  return 2 * earthRadiusKm * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function isValidLocation(location: Location | undefined): location is Location {
+  return Boolean(
+    location &&
+    Number.isFinite(location.lat) &&
+    Number.isFinite(location.lng) &&
+    Math.abs(location.lat) <= 90 &&
+    Math.abs(location.lng) <= 180
+  );
+}
+
+export async function findMatches({
+  regionId,
+  categories = ["BLANKET", "JACKET"],
+  maxDistanceKm = 50,
+}: FindMatchesOptions): Promise<BundleMatch[]> {
+  if (!regionId.trim()) throw new Error("regionId is required.");
+  if (!Number.isFinite(maxDistanceKm) || maxDistanceKm < 0) {
+    throw new Error("maxDistanceKm must be a non-negative number.");
+  }
+
+  const partitions = await Promise.all(categories.map(async (category) => {
+    const [bundles, needs] = await Promise.all([
+      queryPartition<InventoryBundle>(
+        "inventory-bundles",
+        `${regionId}#${category}#AVAILABLE`,
+      ),
+      queryPartition<ShelterNeed>(
+        "shelter-needs",
+        `${regionId}#${category}#OPEN`,
+      ),
+    ]);
+    return { bundles, needs };
+  }));
+
+  const bundles = partitions.flatMap((partition) => partition.bundles)
+    .filter((bundle) => bundle.status === "AVAILABLE");
+  const needs = partitions.flatMap((partition) => partition.needs)
+    .filter((need) => need.status === "OPEN" && need.remainingQty > 0);
+
+  const shelterIds = [...new Set(needs.map((need) => need.shelterId))];
+  const shelterEntries = await Promise.all(shelterIds.map(async (shelterId) => {
+    const result = await db.send(new GetCommand({
+      TableName: tableName("shelters"),
+      Key: { shelterId },
+    }));
+    return [shelterId, result.Item as Shelter | undefined] as const;
+  }));
+  const shelters = new Map(
+    shelterEntries.filter((entry): entry is readonly [string, Shelter] =>
+      Boolean(entry[1] && entry[1].status === "ACTIVE" && isValidLocation(entry[1].location))
+    )
+  );
+
+  const matches: BundleMatch[] = [];
+
+  for (const bundle of bundles) {
+    if (!isValidLocation(bundle.location) || bundle.quantity <= 0) continue;
+
+    for (const need of needs) {
+      if (bundle.category !== need.category || bundle.quantity > need.remainingQty) continue;
+
+      const shelter = shelters.get(need.shelterId);
+      if (!shelter) continue;
+
+      const distanceKm = haversineKm(bundle.location, shelter.location);
+      if (distanceKm > maxDistanceKm) continue;
+
+      matches.push({
+        bundleId: bundle.bundleId,
+        collectionPointId: bundle.collectionPointId,
+        needId: need.needId,
+        shelterId: need.shelterId,
+        shelterName: shelter.name,
+        category: bundle.category,
+        quantity: bundle.quantity,
+        remainingNeed: need.remainingQty,
+        priority: need.priority,
+        distanceKm: Number(distanceKm.toFixed(2)),
+        neededBy: need.neededBy,
+      });
+    }
+  }
+
+  return matches.sort((a, b) =>
+    priorityRank[a.priority] - priorityRank[b.priority] ||
+    a.distanceKm - b.distanceKm ||
+    (a.neededBy ?? "9999-12-31").localeCompare(b.neededBy ?? "9999-12-31")
+  );
+}
