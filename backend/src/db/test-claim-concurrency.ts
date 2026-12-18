@@ -10,7 +10,7 @@ const idempotencyTable = tableName("idempotency");
 async function attemptClaim(volunteerId: string) {
   const claimId = randomUUID();
   const now = new Date().toISOString();
-  const idempotencyKey = \`\${volunteerId}#claim#\${randomUUID()}\`;
+  const idempotencyKey = `${volunteerId}#claim#${randomUUID()}`;
 
   try {
     await db.send(new TransactWriteCommand({
@@ -26,7 +26,7 @@ async function attemptClaim(volunteerId: string) {
               ":available": "AVAILABLE", ":reserved": "RESERVED", ":claimId": claimId,
               ":needId": "need-demo-001", ":now": now,
               ":reservedIndex": "KOLKATA-CENTRAL#BLANKET#RESERVED",
-              ":reservedSk": \`RESERVED#bundle-demo-001\`,
+              ":reservedSk": `RESERVED#bundle-demo-001`,
             },
           },
         },
@@ -49,8 +49,8 @@ async function attemptClaim(volunteerId: string) {
               claimId, bundleId: "bundle-demo-001", needId: "need-demo-001",
               shelterId: "shelter-demo-001", collectionPointId: "cp-demo-001",
               volunteerId, quantity: 4, status: "RESERVED",
-              volunteerClaimSk: \`\${now}#\${claimId}\`, shelterClaimSk: \`\${now}#\${claimId}\`,
-              bundleClaimSk: \`\${now}#\${claimId}\`, claimedAt: now, updatedAt: now,
+              volunteerClaimSk: `${now}#${claimId}`, shelterClaimSk: `${now}#${claimId}`,
+              bundleClaimSk: `${now}#${claimId}`, claimedAt: now, updatedAt: now,
             },
             ConditionExpression: "attribute_not_exists(claimId)",
           },
@@ -60,7 +60,7 @@ async function attemptClaim(volunteerId: string) {
             TableName: idempotencyTable,
             Item: {
               idempotencyKey, userId: volunteerId, operation: "CREATE_CLAIM",
-              requestHash: \`bundle-demo-001#need-demo-001\`, responseStatus: 201,
+              requestHash: `bundle-demo-001#need-demo-001`, responseStatus: 201,
               responseBody: JSON.stringify({ claimId }), createdAt: now,
               expiresAt: Math.floor(Date.now() / 1000) + 86400,
             },
@@ -102,7 +102,7 @@ async function main() {
   if (winners !== 1 || bundle.Item?.status !== "RESERVED" ||
       need.Item?.reservedQty !== 4 || need.Item?.remainingQty !== 6 ||
       need.Item?.version !== 2) {
-    throw new Error(\`Concurrency invariant failed: expected exactly one winner; got \${winners}.\`);
+    throw new Error(`Concurrency invariant failed: expected exactly one winner; got ${winners}.`);
   }
   console.log("PASS: exactly one volunteer claimed the bundle; counters changed once.");
 }

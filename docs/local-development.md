@@ -1,98 +1,63 @@
 # Local DynamoDB development (Node.js + TypeScript)
 
-This repository uses DynamoDB Local for development. The Node.js scripts create the same seven tables and GSIs described in [database-schema.md](./database-schema.md). No AWS account or deployed database is needed for this local workflow.
+This repository uses DynamoDB Local and AWS SDK for JavaScript v3. The scripts create the seven tables and GSIs described in [database-schema.md](./database-schema.md). No AWS account or deployed database is needed for local development.
 
 ## Requirements
-
 - Node.js 20 or newer
 - npm
 - Docker Desktop with Docker Compose
 
-## Start DynamoDB Local
-
+## Start DynamoDB Local and the visual browser
 From the repository root:
-
-\`\`\`bash
+```powershell
 docker compose up -d
 docker compose ps
-\`\`\`
+```
 
-DynamoDB Local listens on \`http://localhost:8000\`.
+- DynamoDB API: `http://localhost:8000`
+- DynamoDB Admin UI: `http://localhost:8001`
+
+Open `http://localhost:8001` in your browser to view tables, browse items, and run queries. The admin UI connects to the local DynamoDB container over the Docker network.
 
 ## Configure and install
-
-Copy \`.env.example\` to \`backend/.env\` (or export the values in your shell). The scripts read environment variables from the shell; they do not automatically load dotenv files.
-
-PowerShell:
-
-\`\`\`powershell
+From the repository root in PowerShell:
+```powershell
 Copy-Item .env.example backend/.env
-$env:AWS_REGION="ap-south-1"
-$env:AWS_ACCESS_KEY_ID="local"
-$env:AWS_SECRET_ACCESS_KEY="local"
-$env:DYNAMODB_ENDPOINT="http://localhost:8000"
-$env:ENVIRONMENT="dev"
 cd backend
 npm install
-\`\`\`
+```
 
-macOS/Linux:
-
-\`\`\`bash
-cp .env.example backend/.env
-export AWS_REGION=ap-south-1
-export AWS_ACCESS_KEY_ID=local
-export AWS_SECRET_ACCESS_KEY=local
-export DYNAMODB_ENDPOINT=http://localhost:8000
-export ENVIRONMENT=dev
-cd backend
-npm install
-\`\`\`
+The scripts load `backend/.env` automatically using `dotenv/config`. The example file points to DynamoDB Local and uses dummy credentials only.
 
 ## Create tables and seed demo data
-
-Run from the \`backend/\` directory:
-
-\`\`\`bash
+Run from `backend/`:
+```powershell
 npm run db:create:local
 npm run db:seed:local
-\`\`\`
+```
 
-The seed creates two demo volunteers, one collection point, one shelter, one open blanket need and one available blanket bundle. The IDs are deterministic so the concurrency test can target the same records.
+Refresh `http://localhost:8001`. You should see seven tables with the `blanket-run-` prefix. Open `blanket-run-inventory-bundles-dev` to inspect the demo bundle and `blanket-run-shelter-needs-dev` to inspect the shelter need.
 
-To reset all local data, stop the container and remove its volume, then start it again:
+## Test duplicate-claim protection
+Run after seeding:
+```powershell
+npm run db:test:claim-race
+```
 
-\`\`\`bash
+Exactly one of the two concurrent claim attempts should succeed. The bundle becomes `RESERVED`; the need counters should show `reservedQty = 4`, `remainingQty = 6`, and `version = 2`. Refresh the admin UI to see the updated records.
+
+Run the race test only on freshly seeded data. To reset the local database from the repository root:
+```powershell
 docker compose down -v
 docker compose up -d
 cd backend
 npm run db:reset:local
-\`\`\`
+```
 
-## Test the duplicate-claim race
+## AWS SDK usage
+- `src/db/client.ts` exports the AWS SDK v3 `DynamoDBDocumentClient` and environment-aware `tableName()` helper.
+- `src/db/create-local-tables.ts` creates all seven tables and GSIs using `@aws-sdk/client-dynamodb`.
+- `src/db/seed-local-data.ts` inserts deterministic demo records using `@aws-sdk/lib-dynamodb`.
+- `src/db/test-claim-concurrency.ts` exercises atomic transactions and conditional writes.
 
-Run after seeding:
-
-\`\`\`bash
-npm run db:test:claim-race
-\`\`\`
-
-Two volunteers concurrently execute the same DynamoDB transaction pattern. Expected result:
-
-- Exactly one transaction succeeds.
-- The bundle becomes \`RESERVED\`.
-- The need counters change once: \`reservedQty = 4\`, \`remainingQty = 6\`.
-- The need version increments from 1 to 2.
-
-Run the test only against a freshly seeded local database. It is intentionally a one-shot race test; after it passes, the bundle is reserved and the same test should not pass again until the local data is reset.
-
-## Inspect the tables visually
-
-Install AWS NoSQL Workbench, create a DynamoDB Local connection with endpoint \`http://localhost:8000\`, region \`ap-south-1\`, and dummy local credentials. Open the data model or operation builder to inspect table keys, GSIs and seeded records.
-
-## AWS deployment vs local mode
-
-- Local scripts set \`DYNAMODB_ENDPOINT=http://localhost:8000\` and use dummy credentials.
-- In AWS Lambda, do not set \`DYNAMODB_ENDPOINT\`; use the Lambda execution role and real table names from environment variables/CloudFormation outputs.
-- Never commit real AWS credentials or production data.
-- DynamoDB Local does not deploy CloudFormation; the CloudFormation template remains the source for AWS provisioning.
+When deploying to AWS Lambda, remove `DYNAMODB_ENDPOINT` and use the Lambda execution role. Never commit real AWS credentials. DynamoDB Local is for development only; it does not provision AWS resources.

@@ -18,7 +18,7 @@ const client = new DynamoDBClient({
 });
 
 const env = process.env.ENVIRONMENT ?? "dev";
-const table = (name: string) => \`blanket-run-\${name}-\${env}\`;
+const table = (name: string) => `blanket-run-${name}-${env}`;
 const s = (AttributeName: string) => ({ AttributeName, AttributeType: "S" as const });
 const key = (AttributeName: string, KeyType: "HASH" | "RANGE") => ({ AttributeName, KeyType });
 
@@ -37,21 +37,21 @@ async function main() {
     const name = definition.TableName!;
     try {
       await client.send(new DescribeTableCommand({ TableName: name }));
-      console.log(\`✓ exists: \${name}\`);
+      console.log(`✓ exists: ${name}`);
       continue;
     } catch (error) {
       if ((error as { name?: string }).name !== "ResourceNotFoundException") throw error;
     }
     await client.send(new CreateTableCommand(definition));
     await waitUntilTableExists({ client, maxWaitTime: 60 }, { TableName: name });
-    console.log(\`+ created: \${name}\`);
+    console.log(`+ created: ${name}`);
   }
   await client.send(new UpdateTimeToLiveCommand({
     TableName: table("idempotency"),
     TimeToLiveSpecification: { AttributeName: "expiresAt", Enabled: true },
   }));
   console.log("✓ TTL enabled on idempotency table");
-  console.log(\`Local schema ready (\${definitions.length} tables).\`);
+  console.log(`Local schema ready (${definitions.length} tables).`);
 }
 
 main().catch((error) => {

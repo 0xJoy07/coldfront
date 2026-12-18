@@ -26,14 +26,14 @@ const records: Array<[string, Record<string, unknown>]> = [
     requestedQty: 10, reservedQty: 0, inTransitQty: 0, deliveredQty: 0, remainingQty: 10,
     priority: "CRITICAL", neededBy: new Date(Date.now() + 3 * 86400000).toISOString(),
     status: "OPEN", version: 1, shelterNeedSk: "OPEN#BLANKET#need-demo-001",
-    regionCategoryStatus: \`\${regionId}#BLANKET#OPEN\`, priorityNeedSk: \`0#\${now}#need-demo-001\`,
+    regionCategoryStatus: `${regionId}#BLANKET#OPEN`, priorityNeedSk: `0#${now}#need-demo-001`,
     createdAt: now, updatedAt: now,
   }],
   ["inventory-bundles", {
     bundleId: "bundle-demo-001", collectionPointId: "cp-demo-001", createdBy: "demo-collection-manager",
     category: "BLANKET", quantity: 4, condition: "GOOD", status: "AVAILABLE", regionId,
-    location: { lat: 22.5726, lng: 88.3639 }, regionCategoryStatus: \`\${regionId}#BLANKET#AVAILABLE\`,
-    createdBundleSk: \`\${now}#bundle-demo-001\`, statusBundleSk: "AVAILABLE#bundle-demo-001",
+    location: { lat: 22.5726, lng: 88.3639 }, regionCategoryStatus: `${regionId}#BLANKET#AVAILABLE`,
+    createdBundleSk: `${now}#bundle-demo-001`, statusBundleSk: "AVAILABLE#bundle-demo-001",
     createdAt: now, updatedAt: now,
   }],
 ];
@@ -50,7 +50,7 @@ async function main() {
       ConditionExpression: "attribute_not_exists(#pk)",
       ExpressionAttributeNames: { "#pk": keyName },
     }));
-    console.log(\`+ seeded \${logicalName}: \${item[keyName]}\`);
+    console.log(`+ seeded ${logicalName}: ${item[keyName]}`);
   }
   console.log("Seed complete. Run the claim race test next.");
 }

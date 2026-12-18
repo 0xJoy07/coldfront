@@ -22,4 +22,4 @@ export const db = DynamoDBDocumentClient.from(lowLevelClient, {
 });
 
 export const tableName = (logicalName: string) =>
-  \`blanket-run-\${logicalName}-\${process.env.ENVIRONMENT ?? "dev"}\`;
+  `blanket-run-${logicalName}-${process.env.ENVIRONMENT ?? "dev"}`;
