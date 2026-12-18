@@ -1,3 +1,4 @@
+﻿import { routes } from '@/routes'
 import { FlowButton } from '@/components/ui/flow-button'
 import { useState } from 'react'
 import { Snowflake } from 'lucide-react'
@@ -8,7 +9,7 @@ export default function Navbar({ onSelect }: { onSelect: (title: string) => void
 
   const [menu, setMenu] = useState('')
   return <header className="flex items-center justify-between">
-    <a href="/" className="flex items-center gap-1 text-lg font-semibold tracking-tight sm:gap-2 sm:text-2xl">
+    <a href={routes.home} className="flex items-center gap-1 text-lg font-semibold tracking-tight sm:gap-2 sm:text-2xl">
       <Snowflake aria-hidden className="size-6 text-[#496ac7] sm:size-8" /> COLDFRONT
     </a>
     <div className="flex items-center gap-1 sm:gap-4">
@@ -24,11 +25,12 @@ export default function Navbar({ onSelect }: { onSelect: (title: string) => void
         </NavigationMenuLink>
       )}
     </NavigationMenu>
-      <FlowButton text="Login" onClick={() => window.location.assign('/sign-in')} />
+      <FlowButton text="Login" onClick={() => window.location.assign(routes.login)} />
     </div>
 
   </header>
 }
+
 
 
 

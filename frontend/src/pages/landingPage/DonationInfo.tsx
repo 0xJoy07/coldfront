@@ -1,3 +1,5 @@
+﻿import FrostGlass from '@/components/ui/fancy-frost-glass'
+import { anchors } from '@/routes'
 import Question from '@/components/landingPage/Question'
 import { ArrowDown, PackageOpen, Shirt } from 'lucide-react'
 
@@ -45,13 +47,14 @@ export default function DonationInfo() {
             { Icon: PackageOpen, title: 'Blankets', tips: ['Wash and dry each blanket thoroughly.', 'Check for tears, then fold blankets separately from clothing.', 'Mark the count on the bag so the team can check it at drop-off.'] },
             { Icon: Shirt, title: 'Winter jackets', tips: ['Empty the pockets and check that zips and buttons work.', 'Clean each jacket according to its care label.', 'Group jackets by size and label each bag with the size and count.'] },
           ].map(({Icon, title, tips}) => <div key={title} className="rounded-3xl border border-white bg-white/55 p-7 shadow-lg shadow-blue-900/5">
+            <FrostGlass />
             <h3 className="flex items-center gap-3 font-hero text-3xl"><Icon aria-hidden className="text-blue-800" />{title}</h3>
             <ul className="mt-5 list-disc space-y-3 pl-5 text-slate-700 marker:text-blue-500">
               {tips.map(tip => <li key={tip}>{tip}</li>)}
             </ul>
           </div>)}
         </div>
-        <a href="#faq" className="inline-flex items-center gap-2 font-semibold text-blue-900 hover:underline">Questions about drop-off or pickup? <ArrowDown aria-hidden size={18} /></a>
+        <a href={anchors.faq} className="inline-flex items-center gap-2 font-semibold text-blue-900 hover:underline">Questions about drop-off or pickup? <ArrowDown aria-hidden size={18} /></a>
       </div>
     </section>
     <section id="faq" className="mx-auto grid max-w-[1400px] gap-10 px-[7vw] py-20 md:grid-cols-[2fr_3fr] md:py-32">
@@ -62,4 +65,6 @@ export default function DonationInfo() {
     </section>
   </>
 }
+
+
 

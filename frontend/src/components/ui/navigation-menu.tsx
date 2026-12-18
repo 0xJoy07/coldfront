@@ -1,3 +1,4 @@
+﻿import { routes } from '@/routes'
 import { NavigationMenu as Menu } from 'radix-ui'
 import { ChevronDown, MenuIcon } from 'lucide-react'
 import { cva } from 'class-variance-authority'
@@ -11,7 +12,7 @@ export function NavigationMenu({ children, value, onChange }: { children: ReactN
   return <Menu.Root value={value} onValueChange={onChange} aria-label="Main" className="relative z-10">
     <Menu.List className="flex items-center gap-2">
       <Menu.Item className="hidden sm:block">
-        <Menu.Link href="/" aria-current="page" className={navStyle()}>Home</Menu.Link>
+        <Menu.Link href={routes.home} aria-current="page" className={navStyle()}>Home</Menu.Link>
       </Menu.Item>
       <Menu.Item>
         <Menu.Trigger className={navStyle({ outlined: true }) + ' group'}>
@@ -26,6 +27,7 @@ export function NavigationMenu({ children, value, onChange }: { children: ReactN
 }
 
 export const NavigationMenuLink = Menu.Link
+
 
 
 

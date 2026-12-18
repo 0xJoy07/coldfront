@@ -1,3 +1,4 @@
+﻿import { anchors } from '@/routes'
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { motion, useInView, useReducedMotion } from 'framer-motion'
 
@@ -25,8 +26,8 @@ export default function PushpinTearFooter({children}: {children: ReactNode}) {
   const id = useId()
   const frames = [0,.25,.5,.75,1].map(t=>tear(seed,t))
   const transition = {delay:.48, duration:1, ease:'linear' as const}
-  return <footer ref={footer} className="overflow-hidden bg-[#edf4ff] text-[#1e4681]">
-    <div className="bg-linear-to-b from-[#173667] to-[#265699] px-[7vw] pt-14 pb-20 text-white">
+  return <footer ref={footer} className="overflow-hidden bg-[#f3eee6] text-[#314f66]">
+    <div className="bg-linear-to-b from-[#283d51] to-[#406079] px-[7vw] pt-14 pb-20 text-white">
       <motion.div initial={false} animate={{y:seen || reduce ? 0 : 16, opacity:seen || reduce ? 1 : 0}}
         transition={{duration:reduce ? 0 : .5}}>
         {children}
@@ -40,7 +41,7 @@ export default function PushpinTearFooter({children}: {children: ReactNode}) {
           </linearGradient>
         </defs>
         <g key={seed}>
-          <motion.path fill="#265699" stroke="white" strokeWidth="5" paintOrder="stroke" strokeLinejoin="round"
+          <motion.path fill="#406079" stroke="white" strokeWidth="5" paintOrder="stroke" strokeLinejoin="round"
             initial={{d:frames[0].sheet}} animate={{d:reduce ? frames[4].sheet : seen ? frames.map(f=>f.sheet) : frames[0].sheet}}
             transition={reduce ? {duration:0} : transition} />
           {frames[4].folds.map((d,i)=>
@@ -72,9 +73,11 @@ export default function PushpinTearFooter({children}: {children: ReactNode}) {
     </div>
     <div className="px-[7vw] pb-12 text-center">
       <p className="font-hero text-3xl md:text-5xl">Share Warmth</p>
-      <a href="#top" className="inline-block text-[14vw] leading-none font-semibold tracking-[-.065em]">COLDFRONT</a>
+      <a href={anchors.top} className="inline-block text-[14vw] leading-none font-semibold tracking-[-.065em]">COLDFRONT</a>
       <p className="mt-6 text-sm">© {new Date().getFullYear()} COLDFRONT</p>
     </div>
   </footer>
 }
+
+
 
