@@ -1,3 +1,4 @@
+import "dotenv/config";
 import {
   CreateTableCommand,
   DescribeTableCommand,
@@ -22,66 +23,13 @@ const s = (AttributeName: string) => ({ AttributeName, AttributeType: "S" as con
 const key = (AttributeName: string, KeyType: "HASH" | "RANGE") => ({ AttributeName, KeyType });
 
 const definitions: CreateTableCommandInput[] = [
-  {
-    TableName: table("users"), BillingMode: "PAY_PER_REQUEST",
-    AttributeDefinitions: [s("userId"), s("orgRolePk"), s("roleUserSk")],
-    KeySchema: [key("userId", "HASH")],
-    GlobalSecondaryIndexes: [{
-      IndexName: "byOrganizationRole",
-      KeySchema: [key("orgRolePk", "HASH"), key("roleUserSk", "RANGE")],
-      Projection: { ProjectionType: "ALL" },
-    }],
-  },
-  {
-    TableName: table("collection-points"), BillingMode: "PAY_PER_REQUEST",
-    AttributeDefinitions: [s("collectionPointId"), s("regionId"), s("statusPointSk"), s("managerId")],
-    KeySchema: [key("collectionPointId", "HASH")],
-    GlobalSecondaryIndexes: [
-      { IndexName: "byRegionAndStatus", KeySchema: [key("regionId", "HASH"), key("statusPointSk", "RANGE")], Projection: { ProjectionType: "ALL" } },
-      { IndexName: "byManager", KeySchema: [key("managerId", "HASH"), key("collectionPointId", "RANGE")], Projection: { ProjectionType: "ALL" } },
-    ],
-  },
-  {
-    TableName: table("shelters"), BillingMode: "PAY_PER_REQUEST",
-    AttributeDefinitions: [s("shelterId"), s("regionId"), s("statusShelterSk")],
-    KeySchema: [key("shelterId", "HASH")],
-    GlobalSecondaryIndexes: [
-      { IndexName: "byRegionAndStatus", KeySchema: [key("regionId", "HASH"), key("statusShelterSk", "RANGE")], Projection: { ProjectionType: "ALL" } },
-    ],
-  },
-  {
-    TableName: table("shelter-needs"), BillingMode: "PAY_PER_REQUEST",
-    AttributeDefinitions: [s("needId"), s("shelterId"), s("shelterNeedSk"), s("regionCategoryStatus"), s("priorityNeedSk")],
-    KeySchema: [key("needId", "HASH")],
-    GlobalSecondaryIndexes: [
-      { IndexName: "byShelterAndStatus", KeySchema: [key("shelterId", "HASH"), key("shelterNeedSk", "RANGE")], Projection: { ProjectionType: "ALL" } },
-      { IndexName: "byRegionCategoryStatus", KeySchema: [key("regionCategoryStatus", "HASH"), key("priorityNeedSk", "RANGE")], Projection: { ProjectionType: "ALL" } },
-    ],
-  },
-  {
-    TableName: table("inventory-bundles"), BillingMode: "PAY_PER_REQUEST",
-    AttributeDefinitions: [s("bundleId"), s("regionCategoryStatus"), s("createdBundleSk"), s("collectionPointId"), s("statusBundleSk")],
-    KeySchema: [key("bundleId", "HASH")],
-    GlobalSecondaryIndexes: [
-      { IndexName: "byRegionCategoryStatus", KeySchema: [key("regionCategoryStatus", "HASH"), key("createdBundleSk", "RANGE")], Projection: { ProjectionType: "ALL" } },
-      { IndexName: "byCollectionPoint", KeySchema: [key("collectionPointId", "HASH"), key("statusBundleSk", "RANGE")], Projection: { ProjectionType: "ALL" } },
-    ],
-  },
-  {
-    TableName: table("claims"), BillingMode: "PAY_PER_REQUEST",
-    AttributeDefinitions: [s("claimId"), s("volunteerId"), s("volunteerClaimSk"), s("shelterId"), s("shelterClaimSk"), s("bundleId"), s("bundleClaimSk")],
-    KeySchema: [key("claimId", "HASH")],
-    GlobalSecondaryIndexes: [
-      { IndexName: "byVolunteer", KeySchema: [key("volunteerId", "HASH"), key("volunteerClaimSk", "RANGE")], Projection: { ProjectionType: "ALL" } },
-      { IndexName: "byShelter", KeySchema: [key("shelterId", "HASH"), key("shelterClaimSk", "RANGE")], Projection: { ProjectionType: "ALL" } },
-      { IndexName: "byBundle", KeySchema: [key("bundleId", "HASH"), key("bundleClaimSk", "RANGE")], Projection: { ProjectionType: "ALL" } },
-    ],
-  },
-  {
-    TableName: table("idempotency"), BillingMode: "PAY_PER_REQUEST",
-    AttributeDefinitions: [s("idempotencyKey")],
-    KeySchema: [key("idempotencyKey", "HASH")],
-  },
+  { TableName: table("users"), BillingMode: "PAY_PER_REQUEST", AttributeDefinitions: [s("userId"), s("orgRolePk"), s("roleUserSk")], KeySchema: [key("userId", "HASH")], GlobalSecondaryIndexes: [{ IndexName: "byOrganizationRole", KeySchema: [key("orgRolePk", "HASH"), key("roleUserSk", "RANGE")], Projection: { ProjectionType: "ALL" } }] },
+  { TableName: table("collection-points"), BillingMode: "PAY_PER_REQUEST", AttributeDefinitions: [s("collectionPointId"), s("regionId"), s("statusPointSk"), s("managerId")], KeySchema: [key("collectionPointId", "HASH")], GlobalSecondaryIndexes: [{ IndexName: "byRegionAndStatus", KeySchema: [key("regionId", "HASH"), key("statusPointSk", "RANGE")], Projection: { ProjectionType: "ALL" } }, { IndexName: "byManager", KeySchema: [key("managerId", "HASH"), key("collectionPointId", "RANGE")], Projection: { ProjectionType: "ALL" } }] },
+  { TableName: table("shelters"), BillingMode: "PAY_PER_REQUEST", AttributeDefinitions: [s("shelterId"), s("regionId"), s("statusShelterSk")], KeySchema: [key("shelterId", "HASH")], GlobalSecondaryIndexes: [{ IndexName: "byRegionAndStatus", KeySchema: [key("regionId", "HASH"), key("statusShelterSk", "RANGE")], Projection: { ProjectionType: "ALL" } }] },
+  { TableName: table("shelter-needs"), BillingMode: "PAY_PER_REQUEST", AttributeDefinitions: [s("needId"), s("shelterId"), s("shelterNeedSk"), s("regionCategoryStatus"), s("priorityNeedSk")], KeySchema: [key("needId", "HASH")], GlobalSecondaryIndexes: [{ IndexName: "byShelterAndStatus", KeySchema: [key("shelterId", "HASH"), key("shelterNeedSk", "RANGE")], Projection: { ProjectionType: "ALL" } }, { IndexName: "byRegionCategoryStatus", KeySchema: [key("regionCategoryStatus", "HASH"), key("priorityNeedSk", "RANGE")], Projection: { ProjectionType: "ALL" } }] },
+  { TableName: table("inventory-bundles"), BillingMode: "PAY_PER_REQUEST", AttributeDefinitions: [s("bundleId"), s("regionCategoryStatus"), s("createdBundleSk"), s("collectionPointId"), s("statusBundleSk")], KeySchema: [key("bundleId", "HASH")], GlobalSecondaryIndexes: [{ IndexName: "byRegionCategoryStatus", KeySchema: [key("regionCategoryStatus", "HASH"), key("createdBundleSk", "RANGE")], Projection: { ProjectionType: "ALL" } }, { IndexName: "byCollectionPoint", KeySchema: [key("collectionPointId", "HASH"), key("statusBundleSk", "RANGE")], Projection: { ProjectionType: "ALL" } }] },
+  { TableName: table("claims"), BillingMode: "PAY_PER_REQUEST", AttributeDefinitions: [s("claimId"), s("volunteerId"), s("volunteerClaimSk"), s("shelterId"), s("shelterClaimSk"), s("bundleId"), s("bundleClaimSk")], KeySchema: [key("claimId", "HASH")], GlobalSecondaryIndexes: [{ IndexName: "byVolunteer", KeySchema: [key("volunteerId", "HASH"), key("volunteerClaimSk", "RANGE")], Projection: { ProjectionType: "ALL" } }, { IndexName: "byShelter", KeySchema: [key("shelterId", "HASH"), key("shelterClaimSk", "RANGE")], Projection: { ProjectionType: "ALL" } }, { IndexName: "byBundle", KeySchema: [key("bundleId", "HASH"), key("bundleClaimSk", "RANGE")], Projection: { ProjectionType: "ALL" } }] },
+  { TableName: table("idempotency"), BillingMode: "PAY_PER_REQUEST", AttributeDefinitions: [s("idempotencyKey")], KeySchema: [key("idempotencyKey", "HASH")] },
 ];
 
 async function main() {
@@ -94,13 +42,10 @@ async function main() {
     } catch (error) {
       if ((error as { name?: string }).name !== "ResourceNotFoundException") throw error;
     }
-
     await client.send(new CreateTableCommand(definition));
     await waitUntilTableExists({ client, maxWaitTime: 60 }, { TableName: name });
     console.log(\`+ created: \${name}\`);
   }
-
-  // DynamoDB TTL is enabled after table creation, not as a CreateTable property.
   await client.send(new UpdateTimeToLiveCommand({
     TableName: table("idempotency"),
     TimeToLiveSpecification: { AttributeName: "expiresAt", Enabled: true },
