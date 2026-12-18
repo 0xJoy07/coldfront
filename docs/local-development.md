@@ -27,7 +27,7 @@ The DynamoDB Local container runs in in-memory mode. Its data is lost when the c
 From the repository root:
 
 ```powershell
-Copy-Item .env.example backend/.env
+Copy-Item backend/.env.example backend/.env
 cd backend
 npm install
 ```
