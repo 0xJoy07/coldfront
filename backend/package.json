@@ -1,0 +1,22 @@
+{
+  "name": "blanket-run-backend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "db:create:local": "tsx src/db/create-local-tables.ts",
+    "db:seed:local": "tsx src/db/seed-local-data.ts",
+    "db:reset:local": "npm run db:create:local && npm run db:seed:local",
+    "db:test:claim-race": "tsx src/db/test-claim-concurrency.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.800.0",
+    "@aws-sdk/lib-dynamodb": "^3.800.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.0"
+  }
+}
