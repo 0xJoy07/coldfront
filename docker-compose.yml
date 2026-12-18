@@ -2,12 +2,10 @@ services:
   dynamodb-local:
     image: amazon/dynamodb-local:latest
     container_name: blanket-run-dynamodb
-    command: "-jar DynamoDBLocal.jar -sharedDb -dbPath ./data"
+    command: "-jar DynamoDBLocal.jar -sharedDb -inMemory"
     working_dir: /home/dynamodblocal
     ports:
       - "8000:8000"
-    volumes:
-      - dynamodb_data:/home/dynamodblocal/data
 
   dynamodb-admin:
     image: aaronshaf/dynamodb-admin:latest
@@ -21,6 +19,3 @@ services:
       AWS_SECRET_ACCESS_KEY: local
     ports:
       - "8001:8001"
-
-volumes:
-  dynamodb_data:

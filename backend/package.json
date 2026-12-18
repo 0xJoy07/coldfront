@@ -6,8 +6,10 @@
   "scripts": {
     "db:create:local": "tsx src/db/create-local-tables.ts",
     "db:seed:local": "tsx src/db/seed-local-data.ts",
+    "db:seed:available-bundle": "tsx src/db/seed-available-bundle.ts",
     "db:reset:local": "npm run db:create:local && npm run db:seed:local",
     "db:test:claim-race": "tsx src/db/test-claim-concurrency.ts",
+    "db:test:matching": "tsx src/db/test-matching-local.ts",
     "typecheck": "tsc --noEmit",
     "db:list:local": "tsx src/db/list-local-tables.ts"
   },
