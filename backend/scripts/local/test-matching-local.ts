@@ -1,4 +1,4 @@
-import { findMatches, type ItemCategory } from "../services/matching/find-matches.js";
+import { findMatches, type ItemCategory } from "../../src/modules/matching/application/find-matches.js";
 
 async function main() {
   const regionId = process.env.MATCH_REGION_ID ?? "KOLKATA-CENTRAL";

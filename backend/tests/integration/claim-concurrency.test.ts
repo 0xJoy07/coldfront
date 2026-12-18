@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { TransactWriteCommand, GetCommand } from "@aws-sdk/lib-dynamodb";
-import { db, tableName } from "./client.js";
+import { db, tableName } from "../../src/infrastructure/persistence/dynamodb/client.js";
 
 const bundleTable = tableName("inventory-bundles");
 const needTable = tableName("shelter-needs");

@@ -4,16 +4,17 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "db:create:local": "tsx src/db/create-local-tables.ts",
-    "db:seed:local": "tsx src/db/seed-local-data.ts",
-    "db:seed:available-bundle": "tsx src/db/seed-available-bundle.ts",
-    "db:reset:local": "npm run db:create:local && npm run db:seed:local",
-    "db:test:claim-race": "tsx src/db/test-claim-concurrency.ts",
-    "db:test:matching": "tsx src/db/test-matching-local.ts",
-    "db:test:api": "tsx src/db/api-smoke-test.ts",
+    "dev:db:create": "tsx scripts/local/create-local-tables.ts",
+    "dev:db:list": "tsx scripts/local/list-local-tables.ts",
+    "dev:db:seed": "tsx scripts/local/seed-local-data.ts",
+    "dev:db:seed:bundle": "tsx scripts/local/seed-available-bundle.ts",
+    "dev:db:reset": "npm run dev:db:create && npm run dev:db:seed",
+    "test:unit:api": "tsx tests/unit/api-smoke-test.ts",
+    "test:integration:claim-race": "tsx tests/integration/claim-concurrency.test.ts",
+    "test:integration:matching": "tsx scripts/local/test-matching-local.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsc",
-    "db:list:local": "tsx src/db/list-local-tables.ts"
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.800.0",

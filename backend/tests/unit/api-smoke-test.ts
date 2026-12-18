@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { handler } from "../index.js";
-import { parseJsonBody, objectBody, requiredString } from "../http/validation.js";
-import { ApiError } from "../http/errors.js";
-import type { HttpApiEvent } from "../http/types.js";
+import { handler } from "../../src/interfaces/http/lambda.handler.js";
+import { parseJsonBody, objectBody, requiredString } from "../../src/shared/http/validation.js";
+import { ApiError } from "../../src/shared/http/errors.js";
+import type { HttpApiEvent } from "../../src/shared/http/types.js";
 
 function event(method: string, path: string, claims?: Record<string, string>) {
   return {
