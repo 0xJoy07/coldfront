@@ -1,12 +1,12 @@
 # Backend architecture
 
-The backend uses a **modular monolith with ports-and-adapters boundaries**. It is intentionally not split into microservices: the current product benefits from cohesive feature modules and one deployable API.
+The backend is a **modular monolith** with ports-and-adapters boundaries. It is intentionally not split into microservices: all business capabilities run in one Node.js/TypeScript application, deployed as one Lambda behind one API Gateway HTTP API.
 
 ## Source layout
 
 ```text
 src/
-├── index.ts                         # Stable Lambda export
+├── index.ts                         # Stable single Lambda export
 ├── interfaces/
 │   └── http/
 │       └── lambda.handler.ts        # API Gateway adapter and route dispatch
@@ -17,7 +17,7 @@ src/
 ├── infrastructure/
 │   └── persistence/
 │       └── dynamodb/
-│           └── client.ts            # AWS SDK client and table naming
+│           └── client.ts            # Shared AWS SDK client and table naming
 └── shared/
     └── http/
         ├── auth.ts
@@ -26,12 +26,21 @@ src/
         └── validation.ts
 ```
 
-## Non-production code
+## Feature modules
 
-- `scripts/local/`: local DynamoDB provisioning, seed data and manual development runners.
-- `tests/unit/`: fast tests that do not require AWS services.
-- `tests/integration/`: tests that exercise DynamoDB behavior and transactional invariants.
-- `dist/`: generated build output; never edit by hand.
+Future capabilities belong under `src/modules`, in the same deployable backend:
+
+- `identity`: Cognito identity context and authentication-related rules.
+- `users`: user profiles in the existing Users table.
+- `onboarding`: volunteer, shelter and collection-point onboarding.
+- `matching`: candidate matching.
+- `inventory`: collection-point stock operations.
+- `shelters`: shelter needs and demand.
+- `claims`: reservation, pickup and delivery lifecycle.
+
+These names describe code boundaries, not services. They share the same runtime, deployment pipeline, API Gateway, persistence layer and DynamoDB database.
+
+Add layers such as `domain`, `application`, `infrastructure` and `presentation` only where a feature needs them. Do not create empty abstractions or duplicate generic database clients for every module.
 
 ## Dependency direction
 
@@ -40,25 +49,18 @@ src/
 - `infrastructure` implements external dependencies such as DynamoDB.
 - `shared` contains small cross-cutting primitives; it must not become a dumping ground for business logic.
 
-As feature modules grow, define repository ports in their application/domain layer and inject infrastructure implementations at the composition root. Keep API Gateway event types out of business logic.
+Keep API Gateway event types out of business logic. Feature modules should not import another feature's private implementation.
 
-## Adding a feature
+## Non-production code
 
-Create a feature folder under `src/modules/<feature>`, then add only the layers the feature needs:
-
-```text
-modules/<feature>/
-├── domain/          # Entities, invariants and domain types
-├── application/     # Use cases and ports
-├── infrastructure/  # Feature-specific repository implementations
-└── presentation/    # DTOs or feature-specific HTTP mapping, if useful
-```
-
-Avoid generic `helpers`, `utils` and `db` buckets. Do not create empty folders before a feature needs them.
+- `scripts/local/`: local DynamoDB provisioning, seed data and manual development runners.
+- `tests/unit/`: fast tests that do not require AWS services.
+- `tests/integration/`: tests that exercise DynamoDB behavior and transactional invariants.
+- `dist/`: generated build output; never edit by hand.
 
 ## Lambda deployment
 
-The Lambda handler remains `src/index.handler`; `index.ts` is a stable export. The API Gateway adapter lives under `interfaces/http`. AWS recommends separating Lambda-specific handler code from core logic and reusing SDK clients across warm invocations.
+The Lambda handler remains `src/index.handler`; `index.ts` is a stable export. The API Gateway adapter lives under `interfaces/http`. The application remains one Lambda deployment as the feature modules grow.
 
 ## Local commands
 
