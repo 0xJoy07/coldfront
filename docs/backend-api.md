@@ -6,14 +6,14 @@ The backend is an AWS Lambda function behind an API Gateway **HTTP API**. API Ga
 
 ```text
 backend/src/
-├── index.ts                 # Lambda entry point and route dispatch
-├── http/
-│   ├── auth.ts              # Authenticated-user and role middleware
-│   ├── errors.ts            # Consistent API errors
-│   ├── types.ts             # HTTP API event/response types
-│   └── validation.ts        # JSON body and field validation helpers
-├── db/                      # Existing DynamoDB client and scripts
-└── services/                # Existing domain services
+├── index.ts                         # Stable Lambda export
+├── interfaces/http/                 # API Gateway adapter
+├── modules/                         # Business features/use cases
+├── infrastructure/persistence/      # DynamoDB adapters
+└── shared/http/                     # Auth, errors, validation and types
+
+backend/scripts/local/               # Local DynamoDB tooling
+backend/tests/                       # Unit and integration tests
 ```
 
 ## Current routes
@@ -86,3 +86,6 @@ Invoke-RestMethod "$api/v1/me" -Headers @{ Authorization = "Bearer $token" }
 - Keep the health endpoint public but do not return environment variables, table names or secrets from it.
 - Restrict CORS to known frontend origins in deployed environments.
 - The current `/v1/me` route is an identity/bootstrap endpoint; domain routes will be added on top of this foundation.
+
+
+See [Backend Architecture](backend-architecture.md) for the folder conventions, dependency boundaries and feature-module layout.
