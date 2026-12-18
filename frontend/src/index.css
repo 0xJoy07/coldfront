@@ -1,0 +1,76 @@
+@import "tailwindcss";
+@import "@fontsource/hanken-grotesk/latin-300.css";
+@import "@fontsource/hanken-grotesk/latin-400.css";
+@import "@fontsource/hanken-grotesk/latin-600.css";
+
+@font-face {
+  font-family: "Bree Serif";
+  src: url("../fonts/hero/BreeSerif-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme {
+  --font-hero: "Bree Serif", serif;
+  --font-sans: "Hanken Grotesk", sans-serif;
+  --color-background: #f4f7ff;
+  --color-foreground: #15213c;
+  --color-primary: #192747;
+  --color-primary-foreground: white;
+  --color-border: #ced6e8;
+  --color-ring: #425fc6;
+}
+body {
+  color: var(--color-foreground);
+  background: radial-gradient(ellipse at 50% 39%, white, transparent 66%),
+    linear-gradient(155deg,#dce6fc,#f4f6fc 52%,#d5e0f8);
+}
+button { cursor: pointer }
+button:focus-visible { outline: 3px solid #526cdf; outline-offset: 4px }
+.art { width: min(72vw, 34svh); }
+@media (min-width: 768px) {
+  .art { width: min(33vw, 49svh, 520px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nav-panel { animation: menu-in 180ms ease-out }
+  .nav-panel[data-state="closed"] { animation: menu-out 140ms ease-in }
+}
+@keyframes menu-in { from { opacity: 0; transform: translateY(-5px) scale(.96) } }
+@keyframes menu-out { to { opacity: 0; transform: translateY(-5px) scale(.96) } }
+
+@layer components {
+  .frost-button {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    color: #193c62;
+    border: 1px solid #91b4d7a6;
+    background: linear-gradient(155deg, #ffffffd9, #cee6ff99);
+    backdrop-filter: blur(16px) saturate(140%);
+    box-shadow: inset 0 1px 1px white, 0 4px 14px #365e921a;
+  }
+
+  .frost-button::before {
+    content: "";
+    position: absolute;
+    inset: -16px;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(circle, white 1.2px, transparent 1.8px) 0 0 / 23px 19px,
+      radial-gradient(circle, #679ad9aa .7px, transparent 1.3px) 5px 3px / 17px 13px,
+      radial-gradient(circle, #fff 1px, transparent 1.6px) 2px 6px / 13px 11px,
+      radial-gradient(circle, #88bfee88 1.3px, transparent 2px) 9px 1px / 31px 23px;
+    mask-image: linear-gradient(90deg, black 15%, #0006 50%, black 85%);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .frost-button::before { animation: ice-drift 6s ease-in-out infinite alternate }
+    @keyframes ice-drift {
+      from { transform: translate(-5px, 9px) }
+      to { transform: translate(6px, -10px) }
+    }
+  }
+}
+
