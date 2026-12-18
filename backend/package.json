@@ -11,7 +11,7 @@
     "dev:db:reset": "npm run dev:db:create && npm run dev:db:seed",
     "test:unit:api": "tsx tests/unit/api-smoke-test.ts",
     "test:integration:claim-race": "tsx tests/integration/claim-concurrency.test.ts",
-    "test:integration:matching": "tsx scripts/local/test-matching-local.ts",
+    "test:integration:matching": "tsx tests/integration/matching.test.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsc",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
