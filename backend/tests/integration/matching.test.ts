@@ -1,5 +1,10 @@
 import { findMatches, type ItemCategory } from "../../src/modules/matching/application/find-matches.js";
 
+declare const process: {
+  env: Record<string, string | undefined>;
+  exitCode?: number;
+};
+
 async function main() {
   const regionId = process.env.MATCH_REGION_ID ?? "KOLKATA-CENTRAL";
   const categoryValue = process.env.MATCH_CATEGORY;
