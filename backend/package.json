@@ -14,7 +14,8 @@
     "test:integration:matching": "tsx tests/integration/matching.test.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsc",
-    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "test:unit:matching": "tsx tests/unit/matching-allocation.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.800.0",
