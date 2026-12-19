@@ -78,6 +78,8 @@ async function main() {
     ["GET", "/v1/shelters"],
     ["POST", "/v1/shelters/needs"],
     ["GET", "/v1/matches"],
+    ["POST", "/v1/claims"],
+    ["GET", "/v1/claims"],
     ["GET", "/v1/shelters/needs"],
     ["GET", "/v1/shelters/needs/need-123"],
     ["PATCH", "/v1/shelters/needs/need-123"],
