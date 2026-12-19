@@ -64,7 +64,9 @@ The Lambda receives `COGNITO_REGION` and `COGNITO_APP_CLIENT_ID` from the SAM te
 | POST | `/v1/inventory` | Active COLLECTION_MANAGER | Create an available inventory bundle |
 | GET | `/v1/inventory` | Active COLLECTION_MANAGER | List owned bundles; optional collectionPointId filter |
 | GET | `/v1/inventory/{bundleId}` | Active COLLECTION_MANAGER | Read an owned bundle |
-| GET | `/v1/matches` | Active VOLUNTEER | Find available inventory bundles matching shelter needs in the volunteer service region |
+| GET | `/v1/matches` | Active VOLUNTEER | Find ranked, allocation-aware bundle recommendations in the volunteer service region |
+| POST | `/v1/claims` | Active VOLUNTEER | Atomically reserve a whole bundle against a shelter need; requires Idempotency-Key |
+| GET | `/v1/claims` | Active VOLUNTEER | List the authenticated volunteer's claims |
 | POST | `/v1/shelters` | Active SHELTER_MANAGER | Register an additional shelter |
 | GET | `/v1/shelters` | Active SHELTER_MANAGER | List owned shelters |
 | POST | `/v1/shelters/needs` | Active SHELTER_MANAGER | Create a need for an owned active shelter |
@@ -220,7 +222,42 @@ GET /v1/matches?category=BLANKET&maxDistanceKm=50
 Authorization: Bearer <VOLUNTEER_ID_TOKEN>
 ```
 
-The response contains `regionId`, applied filters, a result count and ranked `matches`. Ranking prioritizes CRITICAL, HIGH, MEDIUM and LOW needs, then shorter distance, then earlier `neededBy`. Only AVAILABLE bundles and OPEN needs with sufficient remaining quantity are considered, and inactive shelters or invalid coordinates are excluded. This is a read-only candidate search: it does not reserve inventory or guarantee that a bundle remains available. A future claim transaction must re-check bundle and need state atomically.
+The response contains `regionId`, applied filters, a result count and ranked `matches`. Ranking prioritizes CRITICAL, HIGH, MEDIUM and LOW needs, then shorter distance, then earlier `neededBy`. Only AVAILABLE bundles and OPEN needs with sufficient remaining quantity are considered, and inactive shelters or invalid coordinates are excluded. The allocator assigns each bundle to at most one recommended need and consumes a local recommendation budget per need, so the returned candidate set does not collectively exceed each need's remaining quantity. `remainingNeed` on each result is the demand left after that recommendation is accounted for. This search is still read-only and advisory: another volunteer may claim a bundle immediately after the search. The claim endpoint is the authoritative concurrency boundary.
+
+### Volunteer claims and over-allocation safety
+
+Create a claim with an active volunteer ID token:
+
+```http
+POST /v1/claims
+Authorization: Bearer <VOLUNTEER_ID_TOKEN>
+Idempotency-Key: <unique-client-generated-key>
+Content-Type: application/json
+
+{
+  "bundleId": "BUNDLE_ID_FROM_MATCHES",
+  "needId": "NEED_ID_FROM_MATCHES"
+}
+```
+
+The idempotency key must be 8-128 characters using letters, numbers, dots, underscores, colons or hyphens. Reuse the same key only when retrying the exact same request. The backend scopes the key to the volunteer and operation; a retry returns the original claim instead of creating another one. Reusing a key with a different bundle or need returns HTTP 409.
+
+Before writing, the service loads the bundle, need and shelter from DynamoDB and verifies:
+- the volunteer's service region matches both the bundle and need;
+- bundle and need categories match;
+- the bundle is AVAILABLE and the need is OPEN;
+- the whole bundle quantity does not exceed remaining demand;
+- the shelter is ACTIVE and its region agrees with the need.
+
+It then executes one DynamoDB transaction:
+1. Conditionally changes the bundle from AVAILABLE to RESERVED and records its active claim and target need.
+2. Conditionally increments the need's reserved quantity, decrements remaining quantity, increments its version and updates its status/index keys (FULFILLED when remaining demand reaches zero).
+3. Creates the claim record.
+4. Creates the idempotency record.
+
+All four writes commit or none do. Concurrent attempts for the same bundle, or attempts that would exceed the same need's remaining quantity, cannot both succeed. A conflict returns HTTP 409; refresh matches and try again. The API never trusts a client-supplied volunteer ID, quantity, category or region.
+
+List the authenticated volunteer's claims with `GET /v1/claims`. The current implementation covers reservation creation and claim listing. Pickup, delivery and cancellation transitions are a separate lifecycle increment and are not exposed yet.
 
 ### Ownership and database behavior
 
