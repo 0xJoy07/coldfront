@@ -13,6 +13,7 @@ import { createShelter, listShelters } from "../../modules/shelters/application/
 import { createInventoryBundle, getOwnedInventoryBundle, listInventoryBundles } from "../../modules/inventory/application/inventory.js";
 import { createShelterNeed, getOwnedShelterNeed, listShelterNeeds, updateShelterNeed } from "../../modules/shelter-needs/application/shelter-needs.js";
 import { findMatches, type ItemCategory } from "../../modules/matching/application/find-matches.js";
+import { createClaim, listVolunteerClaims } from "../../modules/claims/application/claims.js";
 
 const corsHeaders: Record<string, string> = {
   "access-control-allow-origin": process.env.CORS_ALLOW_ORIGIN ?? "http://localhost:5173",
@@ -105,6 +106,18 @@ export async function handler(event: HttpApiEvent): Promise<HttpApiResponse> {
       const admin = await requireActiveProfile(event, ["ADMIN"]); const body = jsonBody(event);
       if (body.decision !== "APPROVED" && body.decision !== "REJECTED") throw badRequest("decision must be APPROVED or REJECTED.");
       return response(200, { data: await reviewOnboarding(admin.userId, decodeURIComponent(reviewMatch[1]), body.decision) }, requestId);
+    }
+    if (method === "POST" && path === "/v1/claims") {
+      const volunteer = await requireActiveProfile(event, ["VOLUNTEER"]);
+      const idempotencyKey = Object.entries(event.headers ?? {}).find(([key]) => key.toLowerCase() === "idempotency-key")?.[1];
+      const result = await createClaim(volunteer.userId, volunteer.serviceRegionId ?? "", {
+        ...jsonBody(event), idempotencyKey,
+      });
+      return response(result.replayed ? 200 : 201, { data: result.claim, replayed: result.replayed }, requestId);
+    }
+    if (method === "GET" && path === "/v1/claims") {
+      const volunteer = await requireActiveProfile(event, ["VOLUNTEER"]);
+      return response(200, { data: await listVolunteerClaims(volunteer.userId) }, requestId);
     }
     if (method === "GET" && path === "/v1/matches") {
       const volunteer = await requireActiveProfile(event, ["VOLUNTEER"]);
