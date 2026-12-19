@@ -74,3 +74,5 @@ jobs:
       - run: pip install cfn-lint
       - run: sam validate --lint --template-file infrastructure/template.yaml
       - run: cfn-lint infrastructure/cognito.yaml infrastructure/dynamodb.yaml
+      - name: Production infrastructure security checks
+        run: node infrastructure/tests/production-config.test.mjs
