@@ -77,6 +77,7 @@ async function main() {
     ["POST", "/v1/shelters"],
     ["GET", "/v1/shelters"],
     ["POST", "/v1/shelters/needs"],
+    ["GET", "/v1/matches"],
     ["GET", "/v1/shelters/needs"],
     ["GET", "/v1/shelters/needs/need-123"],
     ["PATCH", "/v1/shelters/needs/need-123"],
