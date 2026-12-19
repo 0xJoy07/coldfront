@@ -1,7 +1,7 @@
-﻿import FrostGlass from '@/components/ui/fancy-frost-glass'
-import { login } from '@/lib/demo'
+import FrostGlass from '@/components/ui/fancy-frost-glass'
+import { login, getMe } from '@/lib/auth'
 import { routes } from '@/routes'
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { ArrowLeft, Eye, EyeOff, LockKeyhole, Mail, Snowflake } from 'lucide-react'
 import SignInAnimation from '@/components/ui/pro-sign-in-animation'
@@ -9,10 +9,26 @@ import { FlowButton } from '@/components/ui/flow-button'
 
 export default function SignIn() {
   const [visible, setVisible] = useState(false)
-  const [notice, setNotice] = useState(false)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
   const reduce = useReducedMotion()
   const Toggle = visible ? EyeOff : Eye
   const field = 'flex items-center gap-3 rounded-xl border border-blue-200 bg-white/70 pl-4 text-slate-600 focus-within:ring-2 focus-within:ring-ring'
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    setLoading(true)
+    const form = new FormData(event.currentTarget)
+    try {
+      await login(String(form.get('email')), String(form.get('password')))
+      const result = await getMe()
+      location.replace(result.profile ? routes.dashboard : `${routes.register}?complete=1`)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to sign in. Try again.')
+    } finally {
+      setLoading(false)
+    }
+  }
   return <main className="relative grid min-h-svh place-items-center overflow-hidden bg-radial from-white via-sky-100 to-[#aec3e9] px-4 py-24">
     <title>Sign in | COLDFRONT</title>
     <SignInAnimation />
@@ -22,32 +38,26 @@ export default function SignIn() {
     <motion.section initial={reduce ? false : {opacity:0,y:16}} animate={{opacity:1,y:0}} transition={{duration:.55}}
       className="relative w-full max-w-md rounded-[2rem] border border-white bg-white/55 p-6 shadow-xl shadow-blue-900/10 backdrop-blur-xl sm:p-10">
       <FrostGlass coverage={.29} />
-      <div className="flex items-center justify-center gap-2 font-semibold tracking-wider">
-        <Snowflake className="text-blue-700" /> COLDFRONT
-      </div>
+      <div className="flex items-center justify-center gap-2 font-semibold tracking-wider"><Snowflake className="text-blue-700" /> COLDFRONT</div>
       <h1 className="mt-6 text-center font-hero text-4xl">Welcome back</h1>
-      <p className="mt-2 text-center text-slate-600">Demo workspace · Use only your test credentials.</p>
-      <form className="mt-7 grid gap-3" onSubmit={event => { event.preventDefault(); setNotice(!login(new FormData(event.currentTarget))) }}>
+      <p className="mt-2 text-center text-slate-600">Sign in to your Blanket Run account.</p>
+      <form className="mt-7 grid gap-3" onSubmit={handleSubmit}>
         <label htmlFor="email" className="font-semibold">Email address</label>
-        <div className={field}>
-          <Mail aria-hidden size={19} />
+        <div className={field}><Mail aria-hidden size={19} />
           <input required name="email" id="email" type="email" autoComplete="username" placeholder="you@example.com"
             className="h-12 min-w-0 flex-1 text-foreground outline-none" />
         </div>
         <label htmlFor="password" className="mt-2 font-semibold">Password</label>
-        <div className={field}>
-          <LockKeyhole aria-hidden size={19} />
+        <div className={field}><LockKeyhole aria-hidden size={19} />
           <input required name="password" id="password" type={visible ? 'text' : 'password'} autoComplete="current-password"
             className="h-12 min-w-0 flex-1 text-foreground outline-none" />
-          <button type="button" aria-label={visible ? 'Hide password' : 'Show password'}
-            className="p-3" onClick={() => setVisible(!visible)}><Toggle size={19} /></button>
+          <button type="button" aria-label={visible ? 'Hide password' : 'Show password'} className="p-3" onClick={() => setVisible(!visible)}><Toggle size={19} /></button>
         </div>
-        <FlowButton type="submit" text="Sign in" className="mt-4 h-12 text-base" />
-        {notice && <p role="status" className="text-center text-sm">Check your demo email and password.</p>}
+        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+        <FlowButton type="submit" text={loading ? "Signing in..." : "Sign in"} className="mt-4 h-12 text-base" />
       </form>
+      <p className="mt-5 text-center text-sm text-slate-700">New to Blanket Run? <a className="font-semibold underline" href={routes.register}>Create an account</a></p>
       <a href={routes.privacy} className="mt-4 block text-center text-sm underline">Privacy policy</a>
     </motion.section>
   </main>
 }
-
-

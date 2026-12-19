@@ -3,7 +3,7 @@ import { bearerToken, requireAuth } from "../../shared/http/auth.js";
 import { parseJsonBody, objectBody } from "../../shared/http/validation.js";
 import type { HttpApiEvent, HttpApiResponse } from "../../shared/http/types.js";
 import {
-  completePasswordReset, confirmRegistration, login, registerAccount,
+  completePasswordReset, confirmRegistration, login, refreshSession, registerAccount,
   resendConfirmation, signOut, startPasswordReset,
 } from "../../modules/identity/application/authentication.js";
 import { currentProfile, requireActiveProfile, updateProfile } from "../../modules/users/application/user-profile.js";
@@ -38,18 +38,16 @@ export async function handler(event: HttpApiEvent): Promise<HttpApiResponse> {
     if (method === "GET" && path === "/health") {
       return response(200, { data: { status: "ok", service: "blanket-run-api", timestamp: new Date().toISOString() } }, requestId);
     }
-
     if (method === "POST" && path === "/v1/auth/register") return response(201, { data: await registerAccount(jsonBody(event)) }, requestId);
     if (method === "POST" && path === "/v1/auth/confirm") return response(200, { data: await confirmRegistration(jsonBody(event)) }, requestId);
     if (method === "POST" && path === "/v1/auth/resend-code") return response(200, { data: await resendConfirmation(jsonBody(event)) }, requestId);
     if (method === "POST" && path === "/v1/auth/login") return response(200, { data: await login(jsonBody(event)) }, requestId);
+    if (method === "POST" && path === "/v1/auth/refresh") return response(200, { data: await refreshSession(jsonBody(event)) }, requestId);
     if (method === "POST" && path === "/v1/auth/forgot-password") return response(200, { data: await startPasswordReset(jsonBody(event)) }, requestId);
     if (method === "POST" && path === "/v1/auth/reset-password") return response(200, { data: await completePasswordReset(jsonBody(event)) }, requestId);
     if (method === "POST" && path === "/v1/auth/logout") {
-      requireAuth(event);
-      return response(200, { data: await signOut(bearerToken(event)) }, requestId);
+      requireAuth(event); return response(200, { data: await signOut(bearerToken(event)) }, requestId);
     }
-
     if (method === "GET" && path === "/v1/me") {
       const identity = requireAuth(event); const profile = await currentProfile(event);
       return response(200, { data: {
@@ -63,17 +61,13 @@ export async function handler(event: HttpApiEvent): Promise<HttpApiResponse> {
     }
     if (method === "POST" && path === "/v1/onboarding") {
       const identity = requireAuth(event);
-      if (!identity.email || identity.claims.email_verified !== "true") {
-        throw badRequest("Verify your email address before completing onboarding.");
-      }
+      if (!identity.email || identity.claims.email_verified !== "true") throw badRequest("Verify your email address before completing onboarding.");
       return response(201, { data: await submitOnboarding(identity.userId, identity.email, jsonBody(event)) }, requestId);
     }
     const reviewMatch = path.match(/^\/v1\/admin\/onboarding\/([^/]+)$/);
     if (method === "PATCH" && reviewMatch) {
       const admin = await requireActiveProfile(event, ["ADMIN"]); const body = jsonBody(event);
-      if (body.decision !== "APPROVED" && body.decision !== "REJECTED") {
-        throw badRequest("decision must be APPROVED or REJECTED.");
-      }
+      if (body.decision !== "APPROVED" && body.decision !== "REJECTED") throw badRequest("decision must be APPROVED or REJECTED.");
       return response(200, { data: await reviewOnboarding(admin.userId, decodeURIComponent(reviewMatch[1]), body.decision) }, requestId);
     }
     throw notFound("No API route matches this request.");

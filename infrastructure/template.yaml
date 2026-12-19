@@ -100,6 +100,13 @@ Resources:
             Path: /v1/auth/login
             Method: POST
             Auth: { Authorizer: NONE }
+        AuthRefresh:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BlanketRunHttpApi
+            Path: /v1/auth/refresh
+            Method: POST
+            Auth: { Authorizer: NONE }
         AuthForgotPassword:
           Type: HttpApi
           Properties:

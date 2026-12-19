@@ -1,17 +1,18 @@
-﻿import { useState } from 'react'
-import { areas, items, matches, remaining, states, user, type Data } from '@/lib/demo'
+import { useState } from 'react'
+import { areas, items, matches, remaining, states, type Data } from '@/lib/demo'
 import { routes } from '@/routes'
+import type { UserRole } from '@/lib/auth'
 
-export default function Operations({data,save,path}:{path:string,data:Data,save:(next:Data)=>void}) {
+export default function Operations({data,save,path,role}:{path:string,data:Data,save:(next:Data)=>void,role:UserRole}) {
   const [query,setQuery]=useState('')
   const [status,setStatus]=useState('')
   const inventory=path===routes.inventory
   const requests=path===routes.needs
   const pickup=path===routes.matches
-  const admin=user?.id==='admin'
-  const volunteer=user?.id==='volunteer'
-  const canAdd=admin || (requests ? user?.id==='shelter' : user?.id==='collection')
-  const scope=admin ? areas : [areas[0]]
+  const admin=role==='ADMIN'
+  const volunteer=role==='VOLUNTEER'
+  const canAdd=admin || (requests ? role==='SHELTER_MANAGER' : role==='COLLECTION_MANAGER')
+  const scope=areas
   const {bundles,needs}=data
   const test=(text:string)=>text.toLowerCase().includes(query.trim().toLowerCase())
   const rows=bundles.filter(b=>{
@@ -61,8 +62,7 @@ export default function Operations({data,save,path}:{path:string,data:Data,save:
           save({...data,bundles:bundles.map(row=>row===b?{...row,status,need}:row)})
         }
         return <div className="line" key={b.id}>
-          <div><b>#{b.id} · {b.qty} {b.item}</b>
-            <p>{b.area} collection point {destination && ' → '+destination.area+' shelter'}</p></div>
+          <div><b>#{b.id} · {b.qty} {b.item}</b><p>{b.area} collection point {destination && ' → '+destination.area+' shelter'}</p></div>
           <span className="rounded-full bg-blue-400/15 px-3 py-1 text-sm">{b.status}</span>
           {pickup && volunteer && <form className="flex flex-wrap gap-2" onSubmit={e=>{
             e.preventDefault()
@@ -83,4 +83,3 @@ export default function Operations({data,save,path}:{path:string,data:Data,save:
     </div>
   </>
 }
-
