@@ -59,6 +59,17 @@ The Lambda receives `COGNITO_REGION` and `COGNITO_APP_CLIENT_ID` from the SAM te
 | POST | `/v1/auth/logout` | Cognito JWT | Revoke the current Cognito session |
 | GET | `/v1/me` | Cognito JWT | Return Cognito identity and DynamoDB profile |
 | PATCH | `/v1/me` | Cognito JWT | Update display name or phone |
+| POST | `/v1/collection-points` | Active COLLECTION_MANAGER | Register an additional collection point |
+| GET | `/v1/collection-points` | Active COLLECTION_MANAGER | List owned collection points |
+| POST | `/v1/inventory` | Active COLLECTION_MANAGER | Create an available inventory bundle |
+| GET | `/v1/inventory` | Active COLLECTION_MANAGER | List owned bundles; optional collectionPointId filter |
+| GET | `/v1/inventory/{bundleId}` | Active COLLECTION_MANAGER | Read an owned bundle |
+| POST | `/v1/shelters` | Active SHELTER_MANAGER | Register an additional shelter |
+| GET | `/v1/shelters` | Active SHELTER_MANAGER | List owned shelters |
+| POST | `/v1/shelters/needs` | Active SHELTER_MANAGER | Create a need for an owned active shelter |
+| GET | `/v1/shelters/needs` | Active SHELTER_MANAGER | List needs; optional shelterId filter |
+| GET | `/v1/shelters/needs/{needId}` | Active SHELTER_MANAGER | Read an owned need |
+| PATCH | `/v1/shelters/needs/{needId}` | Active SHELTER_MANAGER | Update quantity, priority or needed-by date using versioning |
 | POST | `/v1/onboarding` | Verified Cognito email | Create volunteer/shelter/collection-point profile |
 | GET | `/v1/admin/onboarding` | Active ADMIN profile | List pending organization applications |
 | PATCH | `/v1/admin/onboarding/{userId}` | Active ADMIN profile | Approve or reject an application |
@@ -131,3 +142,74 @@ npm run build
 - Approval updates the user and organization record in one transaction.
 - Pending organization accounts can sign in and view their review state, but must not use protected operational endpoints.
 - Do not expose the Lambda through an unauthenticated Function URL.
+
+## Core application APIs
+
+All routes require a Cognito ID token and an ACTIVE DynamoDB profile with the role shown above. Organization managers must first complete onboarding and receive administrator approval. Onboarding creates the initial organization record; these APIs register additional locations under that manager.
+
+### Collection points and inventory
+
+Create a collection point using `POST /v1/collection-points`:
+
+```json
+{
+  "name": "Central Kolkata Collection Hub",
+  "regionId": "KOLKATA-CENTRAL",
+  "address": { "line1": "12 Park Street", "city": "Kolkata", "state": "West Bengal", "postalCode": "700016" },
+  "location": { "lat": 22.5535, "lng": 88.3520 }
+}
+```
+
+The manager ID is taken from the verified JWT. Create a bundle using `POST /v1/inventory`:
+
+```json
+{
+  "collectionPointId": "COLLECTION_POINT_ID",
+  "category": "BLANKET",
+  "quantity": 25,
+  "condition": "GOOD"
+}
+```
+
+Categories: `BLANKET`, `JACKET`. Conditions: `NEW`, `GOOD`, `USABLE`. Bundle region and coordinates are copied from the owned collection point; clients cannot override them. Bundles start as `AVAILABLE`. Use `GET /v1/inventory` to list bundles, optionally with `?collectionPointId=...`.
+
+### Shelters and shelter needs
+
+Create a shelter with `POST /v1/shelters` using the same address and location structure as a collection point. The shelter starts `ACTIVE` and belongs to the authenticated shelter manager.
+
+Create a need with `POST /v1/shelters/needs`:
+
+```json
+{
+  "shelterId": "SHELTER_ID",
+  "category": "BLANKET",
+  "requestedQty": 80,
+  "priority": "CRITICAL",
+  "neededBy": "2027-01-15"
+}
+```
+
+Supported priorities: `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. A new need starts with zero reserved, in-transit and delivered quantities. `remainingQty` is derived from those commitment counters.
+
+Update with `PATCH /v1/shelters/needs/{needId}`. Include the latest `version` from the API response:
+
+```json
+{
+  "version": 1,
+  "requestedQty": 100,
+  "priority": "HIGH",
+  "neededBy": "2027-01-20"
+}
+```
+
+Only supplied mutable fields are changed. The version is incremented atomically; stale concurrent updates return HTTP 409 and must reload. Reducing requested quantity below already reserved, in-transit and delivered quantities preserves those commitments, sets remaining quantity to zero and marks the need `OVER_ALLOCATED`.
+
+### Ownership and database behavior
+
+- Collection-point and inventory operations require an active `COLLECTION_MANAGER`.
+- Shelter and need operations require an active `SHELTER_MANAGER`.
+- Resource ownership is checked on every read and write; clients cannot supply manager IDs.
+- List operations query GSIs and paginate; they do not scan tables.
+- Shelter listing uses the new `byContactUser` GSI. Deploy the updated DynamoDB template before using it.
+- Need updates use DynamoDB conditional writes and optimistic concurrency (`version`).
+
