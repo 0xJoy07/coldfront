@@ -75,6 +75,7 @@ Resources:
         - { AttributeName: shelterId, AttributeType: S }
         - { AttributeName: regionId, AttributeType: S }
         - { AttributeName: statusShelterSk, AttributeType: S }
+        - { AttributeName: contactUserId, AttributeType: S }
       KeySchema:
         - { AttributeName: shelterId, KeyType: HASH }
       GlobalSecondaryIndexes:
@@ -82,6 +83,11 @@ Resources:
           KeySchema:
             - { AttributeName: regionId, KeyType: HASH }
             - { AttributeName: statusShelterSk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: byContactUser
+          KeySchema:
+            - { AttributeName: contactUserId, KeyType: HASH }
+            - { AttributeName: shelterId, KeyType: RANGE }
           Projection: { ProjectionType: ALL }
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
