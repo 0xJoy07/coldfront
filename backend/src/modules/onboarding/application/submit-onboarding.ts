@@ -159,9 +159,14 @@ export async function reviewOnboarding(
       TableName: tableName(entityTable), Key: { [entityKey]: profile.organizationId },
       UpdateExpression: "SET #status = :status, #statusSk = :statusSk, updatedAt = :updatedAt",
       ExpressionAttributeNames: {
-        "#status": "status", "#statusSk": profile.role === "SHELTER_MANAGER" ? "statusShelterSk" : "statusPointSk",
+        "#entityId": entityKey, "#status": "status",
+        "#statusSk": profile.role === "SHELTER_MANAGER" ? "statusShelterSk" : "statusPointSk",
       },
-      ExpressionAttributeValues: { ":status": status, ":statusSk": statusSortKey, ":updatedAt": now },
+      ExpressionAttributeValues: {
+        ":status": status, ":statusSk": statusSortKey, ":updatedAt": now,
+        ":expectedStatus": profile.role === "SHELTER_MANAGER" ? "VERIFICATION_PENDING" : "INACTIVE",
+      },
+      ConditionExpression: "attribute_exists(#entityId) AND #status = :expectedStatus",
     } },
   ] }));
   return { userId: targetUserId, onboardingStatus: decision, accountStatus: approved ? "ACTIVE" : "DISABLED" };
