@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { GetCommand, TransactWriteCommand, type TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, QueryCommand, TransactWriteCommand, type TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../../infrastructure/persistence/dynamodb/client.js";
 import { ApiError, badRequest, conflict } from "../../../shared/http/errors.js";
 import type { UserRole, UserProfile } from "../../users/application/user-profile.js";
@@ -105,14 +105,20 @@ export async function submitOnboarding(userId: string, email: string, input: Rec
 }
 
 export async function listPendingOnboarding() {
-  const { QueryCommand } = await import("@aws-sdk/lib-dynamodb");
-  const result = await db.send(new QueryCommand({
-    TableName: tableName("users"),
-    IndexName: "byOnboardingStatus",
-    KeyConditionExpression: "onboardingStatusPk = :status",
-    ExpressionAttributeValues: { ":status": "PENDING_REVIEW" },
-  }));
-  return (result.Items ?? []).filter((item) =>
+  const applications: Record<string, unknown>[] = [];
+  let exclusiveStartKey: Record<string, unknown> | undefined;
+  do {
+    const result = await db.send(new QueryCommand({
+      TableName: tableName("users"),
+      IndexName: "byOnboardingStatus",
+      KeyConditionExpression: "onboardingStatusPk = :status",
+      ExpressionAttributeValues: { ":status": "PENDING_REVIEW" },
+      ExclusiveStartKey: exclusiveStartKey,
+    }));
+    applications.push(...(result.Items ?? []));
+    exclusiveStartKey = result.LastEvaluatedKey as Record<string, unknown> | undefined;
+  } while (exclusiveStartKey);
+  return applications.filter((item) =>
     item.role === "SHELTER_MANAGER" || item.role === "COLLECTION_MANAGER"
   ).map((item) => ({
     userId: item.userId, email: item.email, displayName: item.displayName,
