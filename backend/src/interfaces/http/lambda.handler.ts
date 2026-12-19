@@ -110,8 +110,9 @@ export async function handler(event: HttpApiEvent): Promise<HttpApiResponse> {
     if (method === "POST" && path === "/v1/claims") {
       const volunteer = await requireActiveProfile(event, ["VOLUNTEER"]);
       const idempotencyKey = Object.entries(event.headers ?? {}).find(([key]) => key.toLowerCase() === "idempotency-key")?.[1];
+      const body = jsonBody(event);
       const result = await createClaim(volunteer.userId, volunteer.serviceRegionId ?? "", {
-        ...jsonBody(event), idempotencyKey,
+        bundleId: body.bundleId, needId: body.needId, idempotencyKey,
       });
       return response(result.replayed ? 200 : 201, { data: result.claim, replayed: result.replayed }, requestId);
     }
