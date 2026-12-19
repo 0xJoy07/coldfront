@@ -74,7 +74,7 @@ The Lambda receives `COGNITO_REGION` and `COGNITO_APP_CLIENT_ID` from the SAM te
 | GET | `/v1/shelters/needs/{needId}` | Active SHELTER_MANAGER | Read an owned need |
 | PATCH | `/v1/shelters/needs/{needId}` | Active SHELTER_MANAGER | Update quantity, priority or needed-by date using versioning |
 | POST | `/v1/onboarding` | Verified Cognito email | Create volunteer/shelter/collection-point profile |
-| GET | `/v1/admin/onboarding` | Active ADMIN profile | List pending organization applications |
+| GET | `/v1/admin/onboarding` | Active ADMIN profile | List pending volunteer and organization applications |
 | PATCH | `/v1/admin/onboarding/{userId}` | Active ADMIN profile | Approve or reject an application |
 
 `GET /health` remains public. All other `/v1/*` routes use the API Gateway JWT authorizer unless explicitly listed as public above.
@@ -86,9 +86,9 @@ The Lambda receives `COGNITO_REGION` and `COGNITO_APP_CLIENT_ID` from the SAM te
 3. User confirms the code and signs in.
 4. Frontend submits onboarding with one of three allowed roles: `VOLUNTEER`, `SHELTER_MANAGER`, or `COLLECTION_MANAGER`.
 5. Backend gets the permanent `userId` from the verified JWT `sub`, not from request input.
-6. Volunteer profile is created as `ACTIVE`.
-7. Shelter and collection-point profiles are created as `PENDING_REVIEW`. The related shelter starts as `VERIFICATION_PENDING`; the collection point starts as `INACTIVE`.
-8. An active administrator reviews the request. Approval activates the user and organization in one DynamoDB transaction. Rejection disables the account.
+6. Every volunteer, shelter-manager and collection-manager profile is created as `PENDING_REVIEW`; no role is active immediately after onboarding.
+7. The pending profile appears in the administrator review queue. Shelter and collection-point records also remain inactive pending approval.
+8. An active administrator approves or rejects the request. Approval activates the user and, for organization managers, the related organization in one DynamoDB transaction. Rejection disables the account.
 
 A public request cannot assign `ADMIN`, `DONOR`, or any other unapproved role. Roles are read from DynamoDB on the backend, not trusted from user-editable Cognito custom claims.
 
@@ -143,7 +143,7 @@ npm run build
 - Admin role assignment is out-of-band only.
 - Organization profile and organization record creation are one DynamoDB transaction.
 - Approval updates the user and organization record in one transaction.
-- Pending organization accounts can sign in and view their review state, but must not use protected operational endpoints.
+- Pending volunteer and organization accounts can sign in and view their review state, but must not use protected operational endpoints. Volunteer matching, claims, pickup and delivery remain blocked until administrator approval.
 - Do not expose the Lambda through an unauthenticated Function URL.
 
 ## Core application APIs
