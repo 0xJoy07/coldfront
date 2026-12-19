@@ -67,6 +67,6 @@ export async function updateMyProfile(input:{displayName?:string;phone?:string})
 }
 export async function logout(){
   const accessToken=sessionStorage.getItem(ACCESS_TOKEN_KEY);
-  try{if(accessToken)await request<{signedOut:boolean}>('/v1/auth/logout',{method:'POST'})}
+  try{if(accessToken)await rawRequest<{signedOut:boolean}>('/v1/auth/logout',{method:'POST'},accessToken)}
   finally{clearTokens()}
 }

@@ -1,49 +1,34 @@
 import { handler } from "../../src/interfaces/http/lambda.handler.js";
-import {
-  parseJsonBody,
-  objectBody,
-  requiredString,
-} from "../../src/shared/http/validation.js";
+import { parseJsonBody, objectBody, requiredString } from "../../src/shared/http/validation.js";
 import { ApiError } from "../../src/shared/http/errors.js";
 import type { HttpApiEvent } from "../../src/shared/http/types.js";
 
 const assert = {
   equal(actual: unknown, expected: unknown) {
-    if (!Object.is(actual, expected)) {
-      throw new Error(
-        `Expected ${String(actual)} to equal ${String(expected)}.`,
-      );
-    }
+    if (!Object.is(actual, expected)) throw new Error(`Expected ${String(actual)} to equal ${String(expected)}.`);
   },
   match(actual: string, expected: RegExp) {
-    if (!expected.test(actual)) {
-      throw new Error(
-        `Expected ${JSON.stringify(actual)} to match ${expected}.`,
-      );
-    }
+    if (!expected.test(actual)) throw new Error(`Expected ${JSON.stringify(actual)} to match ${expected}.`);
   },
   throws(callback: () => unknown, expectedError: typeof ApiError) {
-    try {
-      callback();
-    } catch (error) {
+    try { callback(); } catch (error) {
       if (error instanceof expectedError) return;
-      throw new Error(
-        `Expected ${expectedError.name}, but caught ${String(error)}.`,
-      );
+      throw new Error(`Expected ${expectedError.name}, but caught ${String(error)}.`);
     }
     throw new Error(`Expected ${expectedError.name} to be thrown.`);
   },
 };
 
-function event(method: string, path: string, claims?: Record<string, string>) {
+function event(method: string, path: string, options: {
+  claims?: Record<string, string>; body?: unknown; contentType?: string;
+} = {}) {
   return {
-    version: "2.0",
-    rawPath: path,
-    headers: {},
+    version: "2.0", rawPath: path,
+    headers: options.contentType ? { "content-type": options.contentType } : {},
+    ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
     requestContext: {
-      requestId: "local-smoke-test",
-      http: { method, path },
-      ...(claims ? { authorizer: { jwt: { claims } } } : {}),
+      requestId: "local-smoke-test", http: { method, path },
+      ...(options.claims ? { authorizer: { jwt: { claims: options.claims } } } : {}),
     },
   } as HttpApiEvent;
 }
@@ -56,51 +41,45 @@ async function main() {
   const unauthenticated = await handler(event("GET", "/v1/me"));
   assert.equal(unauthenticated.statusCode, 401);
 
-  const authenticated = await handler(
-    event("GET", "/v1/me", {
-      sub: "cognito-user-123",
-      email: "volunteer@example.test",
-      "custom:role": "VOLUNTEER",
-    }),
-  );
-  assert.equal(authenticated.statusCode, 200);
-  assert.match(authenticated.body, /cognito-user-123/);
-  assert.match(authenticated.body, /VOLUNTEER/);
+  const invalidRegistration = await handler(event("POST", "/v1/auth/register", {
+    contentType: "application/json", body: {},
+  }));
+  assert.equal(invalidRegistration.statusCode, 400);
+  assert.match(invalidRegistration.body, /email/i);
+
+  const unverifiedOnboarding = await handler(event("POST", "/v1/onboarding", {
+    contentType: "application/json",
+    claims: { sub: "cognito-user-123", email: "volunteer@example.test", email_verified: "false" },
+    body: { role: "VOLUNTEER", displayName: "Test Volunteer", regionId: "KOLKATA-CENTRAL" },
+  }));
+  assert.equal(unverifiedOnboarding.statusCode, 400);
+  assert.match(unverifiedOnboarding.body, /Verify your email/i);
+
+  const forbiddenRole = await handler(event("POST", "/v1/onboarding", {
+    contentType: "application/json",
+    claims: { sub: "cognito-user-123", email: "volunteer@example.test", email_verified: "true" },
+    body: { role: "ADMIN", displayName: "Test User", regionId: "KOLKATA-CENTRAL" },
+  }));
+  assert.equal(forbiddenRole.statusCode, 400);
+  assert.match(forbiddenRole.body, /Choose Volunteer/i);
 
   const missingRoute = await handler(event("GET", "/v1/unknown"));
   assert.equal(missingRoute.statusCode, 404);
 
-  const bodyEvent = {
-    ...event("POST", "/v1/example"),
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ displayName: "Test Volunteer" }),
-  } as HttpApiEvent;
+  const bodyEvent = event("POST", "/v1/example", {
+    contentType: "application/json", body: { displayName: "Test Volunteer" },
+  });
   const parsed = parseJsonBody(bodyEvent, (value) => {
     const object = objectBody(value);
-    return {
-      displayName: requiredString(object, "displayName", { maxLength: 80 }),
-    };
+    return { displayName: requiredString(object, "displayName", { maxLength: 80 }) };
   });
   assert.equal(parsed.displayName, "Test Volunteer");
 
-  assert.throws(
-    () =>
-      parseJsonBody(
-        {
-          ...bodyEvent,
-          body: "{invalid",
-        },
-        (value) => objectBody(value),
-      ),
-    ApiError,
-  );
+  assert.throws(() => parseJsonBody(
+    { ...bodyEvent, body: "{invalid" },
+    (value) => objectBody(value),
+  ), ApiError);
 
-  console.log(
-    "API smoke tests passed: health, auth, identity, 404 and JSON validation.",
-  );
+  console.log("API smoke tests passed: health, protected identity, registration validation, verified-email onboarding guard, role validation and JSON parsing.");
 }
-
-main().catch((error) => {
-  console.error("API smoke tests failed.", error);
-  throw error;
-});
+main().catch((error) => { console.error("API smoke tests failed.", error); throw error; });

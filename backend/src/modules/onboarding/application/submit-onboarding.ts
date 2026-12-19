@@ -25,8 +25,9 @@ function addressValue(value: unknown): Address {
 function locationValue(value: unknown): Location {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw badRequest("A valid map location is required.");
   const location = value as Record<string, unknown>;
-  const lat = Number(location.lat); const lng = Number(location.lng);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+  const lat = location.lat; const lng = location.lng;
+  if (typeof lat !== "number" || typeof lng !== "number" ||
+      !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
     throw badRequest("Location must contain valid latitude and longitude coordinates.");
   }
   return { lat, lng };
