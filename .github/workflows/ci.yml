@@ -42,6 +42,7 @@ jobs:
         run: |
           node -e ' (async () => { const until = Date.now() + 30000; while (Date.now() < until) { try { await fetch("http://127.0.0.1:8000"); process.exit(0); } catch { await new Promise(resolve => setTimeout(resolve, 500)); } } process.exit(1); })(); '
       - run: npm run dev:db:create
+      - run: npm run test:integration:authorization
       - run: npm run test:integration:claim-race
       - run: npm run test:integration:claim-lifecycle
       - run: npm run build
