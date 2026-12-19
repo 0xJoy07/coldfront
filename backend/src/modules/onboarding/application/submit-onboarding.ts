@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { GetCommand, QueryCommand, TransactWriteCommand, type TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, QueryCommand, TransactWriteCommand, type QueryCommandInput, type TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../../infrastructure/persistence/dynamodb/client.js";
 import { ApiError, badRequest, conflict } from "../../../shared/http/errors.js";
 import type { UserRole, UserProfile } from "../../users/application/user-profile.js";
@@ -106,7 +106,7 @@ export async function submitOnboarding(userId: string, email: string, input: Rec
 
 export async function listPendingOnboarding() {
   const applications: Record<string, unknown>[] = [];
-  let exclusiveStartKey: Record<string, unknown> | undefined;
+  let exclusiveStartKey: QueryCommandInput["ExclusiveStartKey"];
   do {
     const result = await db.send(new QueryCommand({
       TableName: tableName("users"),
@@ -116,7 +116,7 @@ export async function listPendingOnboarding() {
       ExclusiveStartKey: exclusiveStartKey,
     }));
     applications.push(...(result.Items ?? []));
-    exclusiveStartKey = result.LastEvaluatedKey as Record<string, unknown> | undefined;
+    exclusiveStartKey = result.LastEvaluatedKey;
   } while (exclusiveStartKey);
   return applications.filter((item) =>
     item.role === "SHELTER_MANAGER" || item.role === "COLLECTION_MANAGER"
