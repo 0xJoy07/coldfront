@@ -41,14 +41,15 @@ export async function createShelterNeed(managerId: string, input: Record<string,
   const shelter = await getOwnedShelter(managerId, input.shelterId.trim());
   if (shelter.status !== "ACTIVE") throw new ApiError(403, "SHELTER_INACTIVE", "Needs can only be published for an active shelter.");
   if (input.category !== "BLANKET" && input.category !== "JACKET") throw badRequest("category must be BLANKET or JACKET.");
+  const category = input.category as NeedCategory;
   const requestedQty = quantity(input.requestedQty);
   const priorityValue = input.priority === undefined ? "MEDIUM" : parsePriority(input.priority);
   const due = parseNeededBy(input.neededBy); const now = new Date().toISOString(); const needId = randomUUID();
   const item: ShelterNeed = {
-    needId, shelterId: shelter.shelterId, regionId: shelter.regionId, category: input.category,
+    needId, shelterId: shelter.shelterId, regionId: shelter.regionId, category,
     requestedQty, reservedQty: 0, inTransitQty: 0, deliveredQty: 0, remainingQty: requestedQty,
     priority: priorityValue, ...(due ? { neededBy: due } : {}), status: "OPEN", version: 1,
-    ...keys(shelter.regionId, input.category, "OPEN", priorityValue, now, needId), createdAt: now, updatedAt: now,
+    ...keys(shelter.regionId, category, "OPEN", priorityValue, now, needId), createdAt: now, updatedAt: now,
   };
   try {
     await db.send(new PutCommand({ TableName: tableName("shelter-needs"), Item: item, ConditionExpression: "attribute_not_exists(needId)" }));
