@@ -13,7 +13,7 @@ import { createShelter, listShelters } from "../../modules/shelters/application/
 import { createInventoryBundle, getOwnedInventoryBundle, listInventoryBundles } from "../../modules/inventory/application/inventory.js";
 import { createShelterNeed, getOwnedShelterNeed, listShelterNeeds, updateShelterNeed } from "../../modules/shelter-needs/application/shelter-needs.js";
 import { findMatches, type ItemCategory } from "../../modules/matching/application/find-matches.js";
-import { createClaim, listVolunteerClaims } from "../../modules/claims/application/claims.js";
+import { cancelClaim, confirmDelivery, confirmPickup, createClaim, listVolunteerClaims } from "../../modules/claims/application/claims.js";
 
 const corsHeaders: Record<string, string> = {
   "access-control-allow-origin": process.env.CORS_ALLOW_ORIGIN ?? "http://localhost:5173",
@@ -119,6 +119,19 @@ export async function handler(event: HttpApiEvent): Promise<HttpApiResponse> {
     if (method === "GET" && path === "/v1/claims") {
       const volunteer = await requireActiveProfile(event, ["VOLUNTEER"]);
       return response(200, { data: await listVolunteerClaims(volunteer.userId) }, requestId);
+    }
+    const claimLifecycleMatch = path.match(/^\/v1\/claims\/([^/]+)\/(pickup|delivery|cancel)$/);
+    if (method === "POST" && claimLifecycleMatch) {
+      const volunteer = await requireActiveProfile(event, ["VOLUNTEER"]);
+      const idempotencyKey = Object.entries(event.headers ?? {}).find(([key]) => key.toLowerCase() === "idempotency-key")?.[1];
+      const claimId = decodeURIComponent(claimLifecycleMatch[1]);
+      const action = claimLifecycleMatch[2];
+      const result = action === "pickup"
+        ? await confirmPickup(volunteer.userId, claimId, idempotencyKey)
+        : action === "delivery"
+          ? await confirmDelivery(volunteer.userId, claimId, idempotencyKey)
+          : await cancelClaim(volunteer.userId, claimId, idempotencyKey);
+      return response(200, { data: result.claim, replayed: result.replayed }, requestId);
     }
     if (method === "GET" && path === "/v1/matches") {
       const volunteer = await requireActiveProfile(event, ["VOLUNTEER"]);
