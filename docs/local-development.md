@@ -45,7 +45,7 @@ npm run dev:db:seed:bundle
 npm run dev:db:list
 ```
 
-Open `http://localhost:8001` to inspect the seven `blanket-run-*-dev` tables.
+Open `http://localhost:8001` to inspect the seven `blanket-run-*-dev` tables. The Users table includes `byOnboardingStatus` for the administrator review queue. If your local tables were created before this index was added, run the reset command below to recreate the schema.
 
 To completely reset the local database and recreate the demo records:
 
