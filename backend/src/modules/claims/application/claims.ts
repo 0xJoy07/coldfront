@@ -1,0 +1,173 @@
+import { createHash, randomUUID } from "node:crypto";
+import {
+  GetCommand, PutCommand, QueryCommand, TransactWriteCommand,
+  type QueryCommandInput,
+} from "@aws-sdk/lib-dynamodb";
+import { db, tableName } from "../../../infrastructure/persistence/dynamodb/client.js";
+import { badRequest, conflict, notFound } from "../../../shared/http/errors.js";
+
+type Bundle = {
+  bundleId: string; collectionPointId: string; category: "BLANKET" | "JACKET";
+  quantity: number; status: string; regionId: string;
+};
+type Need = {
+  needId: string; shelterId: string; regionId: string; category: "BLANKET" | "JACKET";
+  remainingQty: number; reservedQty: number; inTransitQty: number; deliveredQty: number;
+  priority: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL"; status: string; version: number;
+  shelterNeedSk: string; regionCategoryStatus: string; priorityNeedSk: string; createdAt: string;
+};
+type Shelter = { shelterId: string; status: string; regionId: string };
+export type Claim = {
+  claimId: string; bundleId: string; needId: string; shelterId: string;
+  collectionPointId: string; volunteerId: string; quantity: number;
+  status: "RESERVED"; volunteerClaimSk: string; shelterClaimSk: string;
+  bundleClaimSk: string; claimedAt: string; updatedAt: string;
+};
+type IdempotencyRecord = {
+  idempotencyKey: string; requestHash: string; responseBody: string;
+  responseStatus: number; expiresAt: number;
+};
+
+const bundleTable = () => tableName("inventory-bundles");
+const needTable = () => tableName("shelter-needs");
+const shelterTable = () => tableName("shelters");
+const claimsTable = () => tableName("claims");
+const idempotencyTable = () => tableName("idempotency");
+
+function readIdempotencyKey(value: string | undefined): string {
+  if (!value || !/^[A-Za-z0-9._:-]{8,128}$/.test(value)) {
+    throw badRequest("A valid Idempotency-Key header (8-128 letters, numbers, dots, underscores, colons or hyphens) is required.");
+  }
+  return value;
+}
+function requestHash(bundleId: string, needId: string): string {
+  return createHash("sha256").update(bundleId + "#" + needId).digest("hex");
+}
+async function getReplay(key: string, hash: string): Promise<Claim | undefined> {
+  const result = await db.send(new GetCommand({ TableName: idempotencyTable(), Key: { idempotencyKey: key } }));
+  const record = result.Item as IdempotencyRecord | undefined;
+  if (!record) return undefined;
+  if (record.requestHash !== hash) throw conflict("This Idempotency-Key was already used for a different claim request.");
+  return JSON.parse(record.responseBody) as Claim;
+}
+
+export async function createClaim(
+  volunteerId: string,
+  serviceRegionId: string,
+  input: { bundleId: unknown; needId: unknown; idempotencyKey: string | undefined },
+): Promise<{ claim: Claim; replayed: boolean }> {
+  if (typeof input.bundleId !== "string" || !input.bundleId.trim()) throw badRequest("bundleId is required.");
+  if (typeof input.needId !== "string" || !input.needId.trim()) throw badRequest("needId is required.");
+  if (!serviceRegionId) throw badRequest("Your volunteer profile does not have a service region.");
+  const bundleId = input.bundleId.trim();
+  const needId = input.needId.trim();
+  const keyPart = readIdempotencyKey(input.idempotencyKey);
+  const idempotencyKey = volunteerId + "#CREATE_CLAIM#" + keyPart;
+  const hash = requestHash(bundleId, needId);
+  const replay = await getReplay(idempotencyKey, hash);
+  if (replay) return { claim: replay, replayed: true };
+
+  const [bundleResult, needResult] = await Promise.all([
+    db.send(new GetCommand({ TableName: bundleTable(), Key: { bundleId } })),
+    db.send(new GetCommand({ TableName: needTable(), Key: { needId } })),
+  ]);
+  const bundle = bundleResult.Item as Bundle | undefined;
+  const need = needResult.Item as Need | undefined;
+  if (!bundle) throw notFound("Inventory bundle was not found.");
+  if (!need) throw notFound("Shelter need was not found.");
+  if (bundle.status !== "AVAILABLE") throw conflict("This inventory bundle is no longer available.");
+  if (need.status !== "OPEN" || need.remainingQty <= 0) throw conflict("This shelter need is no longer open.");
+  if (bundle.regionId !== serviceRegionId || need.regionId !== serviceRegionId || bundle.regionId !== need.regionId) {
+    throw conflict("The bundle and shelter need must belong to your volunteer service region.");
+  }
+  if (bundle.category !== need.category) throw conflict("The bundle category does not match the shelter need.");
+  if (bundle.quantity > need.remainingQty) throw conflict("The bundle quantity exceeds the shelter's remaining demand.");
+
+  const shelterResult = await db.send(new GetCommand({ TableName: shelterTable(), Key: { shelterId: need.shelterId } }));
+  const shelter = shelterResult.Item as Shelter | undefined;
+  if (!shelter || shelter.status !== "ACTIVE" || shelter.regionId !== need.regionId) {
+    throw conflict("The shelter is not active or its region no longer matches the need.");
+  }
+
+  const claimId = randomUUID();
+  const now = new Date().toISOString();
+  const remainingAfterClaim = need.remainingQty - bundle.quantity;
+  const nextNeedStatus = remainingAfterClaim === 0 ? "FULFILLED" : "OPEN";
+  const claim: Claim = {
+    claimId, bundleId, needId, shelterId: need.shelterId,
+    collectionPointId: bundle.collectionPointId, volunteerId, quantity: bundle.quantity,
+    status: "RESERVED", volunteerClaimSk: now + "#" + claimId,
+    shelterClaimSk: now + "#" + claimId, bundleClaimSk: now + "#" + claimId,
+    claimedAt: now, updatedAt: now,
+  };
+  const idempotencyRecord = {
+    idempotencyKey, userId: volunteerId, operation: "CREATE_CLAIM",
+    requestHash: hash, responseStatus: 201, responseBody: JSON.stringify(claim),
+    createdAt: now, expiresAt: Math.floor(Date.now() / 1000) + 86400,
+  };
+
+  try {
+    await db.send(new TransactWriteCommand({
+      TransactItems: [
+        { Update: {
+          TableName: bundleTable(), Key: { bundleId },
+          UpdateExpression: "SET #status = :reserved, activeClaimId = :claimId, reservedForNeedId = :needId, updatedAt = :now, regionCategoryStatus = :regionKey, statusBundleSk = :statusKey",
+          ConditionExpression: "#status = :available AND category = :category AND quantity = :quantity AND regionId = :regionId",
+          ExpressionAttributeNames: { "#status": "status" },
+          ExpressionAttributeValues: {
+            ":available": "AVAILABLE", ":reserved": "RESERVED", ":claimId": claimId,
+            ":needId": needId, ":now": now, ":regionKey": bundle.regionId + "#" + bundle.category + "#RESERVED",
+            ":statusKey": "RESERVED#" + bundleId, ":category": bundle.category,
+            ":quantity": bundle.quantity, ":regionId": serviceRegionId,
+          },
+        } },
+        { Update: {
+          TableName: needTable(), Key: { needId },
+          UpdateExpression: "SET reservedQty = reservedQty + :qty, remainingQty = remainingQty - :qty, version = version + :one, updatedAt = :now, #status = :nextStatus, shelterNeedSk = :shelterSk, regionCategoryStatus = :regionKey",
+          ConditionExpression: "#status = :open AND version = :version AND remainingQty >= :qty AND category = :category AND regionId = :regionId",
+          ExpressionAttributeNames: { "#status": "status" },
+          ExpressionAttributeValues: {
+            ":qty": bundle.quantity, ":one": 1, ":now": now, ":nextStatus": nextNeedStatus,
+            ":shelterSk": nextNeedStatus + "#" + need.category + "#" + needId,
+            ":regionKey": need.regionId + "#" + need.category + "#" + nextNeedStatus,
+            ":open": "OPEN", ":version": need.version, ":category": bundle.category,
+            ":regionId": serviceRegionId,
+          },
+        } },
+        { Put: {
+          TableName: claimsTable(), Item: claim,
+          ConditionExpression: "attribute_not_exists(claimId)",
+        } },
+        { Put: {
+          TableName: idempotencyTable(), Item: idempotencyRecord,
+          ConditionExpression: "attribute_not_exists(idempotencyKey)",
+        } },
+      ],
+    }));
+    return { claim, replayed: false };
+  } catch (error) {
+    const name = (error as { name?: string }).name;
+    if (name === "TransactionCanceledException" || name === "ConditionalCheckFailedException") {
+      const concurrentReplay = await getReplay(idempotencyKey, hash);
+      if (concurrentReplay) return { claim: concurrentReplay, replayed: true };
+      throw conflict("The bundle or shelter demand changed while you were claiming it. Refresh matches and try again.");
+    }
+    throw error;
+  }
+}
+
+export async function listVolunteerClaims(volunteerId: string): Promise<Claim[]> {
+  const claims: Claim[] = [];
+  let cursor: QueryCommandInput["ExclusiveStartKey"];
+  do {
+    const result = await db.send(new QueryCommand({
+      TableName: claimsTable(), IndexName: "byVolunteer",
+      KeyConditionExpression: "volunteerId = :volunteerId",
+      ExpressionAttributeValues: { ":volunteerId": volunteerId },
+      ExclusiveStartKey: cursor,
+    }));
+    claims.push(...((result.Items ?? []) as Claim[]));
+    cursor = result.LastEvaluatedKey;
+  } while (cursor);
+  return claims.sort((a, b) => b.claimedAt.localeCompare(a.claimedAt));
+}
