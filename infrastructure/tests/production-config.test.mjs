@@ -29,6 +29,8 @@ assert.match(sam, /Tracing:\s*Active/);
 assert.match(sam, /AWSXrayWriteOnlyAccess/);
 assert.match(sam, /BlanketRunApiAccessLogs:[\s\S]*?RetentionInDays:\s*30/);
 assert.match(sam, /BlanketRunLambdaLogs:[\s\S]*?RetentionInDays:\s*30/);
+assert.match(sam, /LoggingConfig:[\\s\\S]*?LogFormat:\\s*JSON[\\s\\S]*?LogGroup:\\s*!Ref BlanketRunLambdaLogs/);
+assert.match(sam, /LogGroupName:\\s*!Sub "\/aws\/blanket-run\/lambda\/blanket-run-api-\\$\\{Environment\\}"/);
 for (const alarm of ["LambdaErrorsAlarm", "LambdaThrottlesAlarm", "LambdaHighDurationAlarm", "Api5xxAlarm"]) {
   assert.ok(sam.includes(`  ${alarm}:`), `Missing CloudWatch alarm ${alarm}`);
 }
