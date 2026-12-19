@@ -12,6 +12,7 @@ function requiredConfig() {
 export async function cognitoRequest<T extends CognitoResponse = CognitoResponse>(
   target: string,
   input: Record<string, unknown>,
+  includeClientId = true,
 ): Promise<T> {
   const { endpoint, clientId } = requiredConfig();
   const response = await fetch(endpoint, {
@@ -20,9 +21,8 @@ export async function cognitoRequest<T extends CognitoResponse = CognitoResponse
       "content-type": "application/x-amz-json-1.1",
       "x-amz-target": `AWSCognitoIdentityProviderService.${target}`,
     },
-    body: JSON.stringify({ ClientId: clientId, ...input }),
+    body: JSON.stringify({ ...(includeClientId ? { ClientId: clientId } : {}), ...input }),
   });
-
   const payload = await response.json().catch(() => ({})) as CognitoResponse;
   if (!response.ok) {
     const rawType = typeof payload.__type === "string" ? payload.__type : "";

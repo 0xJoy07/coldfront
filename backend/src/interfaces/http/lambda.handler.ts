@@ -6,126 +6,76 @@ import {
   completePasswordReset, confirmRegistration, login, registerAccount,
   resendConfirmation, signOut, startPasswordReset,
 } from "../../modules/identity/application/authentication.js";
-import {
-  currentProfile, requireActiveProfile, updateProfile,
-} from "../../modules/users/application/user-profile.js";
-import {
-  reviewOnboarding, submitOnboarding,
-} from "../../modules/onboarding/application/submit-onboarding.js";
+import { currentProfile, requireActiveProfile, updateProfile } from "../../modules/users/application/user-profile.js";
+import { reviewOnboarding, submitOnboarding } from "../../modules/onboarding/application/submit-onboarding.js";
 
 const corsHeaders: Record<string, string> = {
   "access-control-allow-origin": process.env.CORS_ALLOW_ORIGIN ?? "http://localhost:5173",
   "access-control-allow-headers": "authorization,content-type,idempotency-key",
   "access-control-allow-methods": "GET,POST,PATCH,DELETE,OPTIONS",
-  "content-type": "application/json; charset=utf-8",
-  vary: "origin",
+  "content-type": "application/json; charset=utf-8", vary: "origin",
 };
-
 function response(statusCode: number, payload: unknown, requestId?: string): HttpApiResponse {
-  return {
-    statusCode,
-    headers: corsHeaders,
-    body: JSON.stringify({
-      ...((payload && typeof payload === "object") ? payload : { data: payload }),
-      requestId,
-    }),
-  };
+  return { statusCode, headers: corsHeaders, body: JSON.stringify({
+    ...((payload && typeof payload === "object") ? payload : { data: payload }), requestId,
+  }) };
 }
-
 function errorResponse(error: unknown, requestId?: string): HttpApiResponse {
-  if (error instanceof ApiError) {
-    return response(error.statusCode, {
-      error: {
-        code: error.code, message: error.message,
-        ...(error.details === undefined ? {} : { details: error.details }),
-      },
-    }, requestId);
-  }
-  console.error("Unhandled API error", {
-    requestId, error: error instanceof Error ? error.message : "Unknown error",
-  });
-  return response(500, {
-    error: { code: "INTERNAL_SERVER_ERROR", message: "An unexpected error occurred." },
+  if (error instanceof ApiError) return response(error.statusCode, {
+    error: { code: error.code, message: error.message, ...(error.details === undefined ? {} : { details: error.details }) },
   }, requestId);
+  console.error("Unhandled API error", { requestId, error: error instanceof Error ? error.message : "Unknown error" });
+  return response(500, { error: { code: "INTERNAL_SERVER_ERROR", message: "An unexpected error occurred." } }, requestId);
 }
-
-function jsonBody(event: HttpApiEvent) {
-  return parseJsonBody(event, objectBody);
-}
+function jsonBody(event: HttpApiEvent) { return parseJsonBody(event, objectBody); }
 
 export async function handler(event: HttpApiEvent): Promise<HttpApiResponse> {
   const requestId = event.requestContext.requestId;
   const method = event.requestContext.http.method.toUpperCase();
   const path = event.rawPath ?? event.requestContext.http.path;
-
   try {
     if (method === "OPTIONS") return { statusCode: 204, headers: corsHeaders, body: "" };
-
     if (method === "GET" && path === "/health") {
-      return response(200, {
-        data: { status: "ok", service: "blanket-run-api", timestamp: new Date().toISOString() },
-      }, requestId);
+      return response(200, { data: { status: "ok", service: "blanket-run-api", timestamp: new Date().toISOString() } }, requestId);
     }
 
-    if (method === "POST" && path === "/v1/auth/register") {
-      return response(201, { data: await registerAccount(jsonBody(event)) }, requestId);
-    }
-    if (method === "POST" && path === "/v1/auth/confirm") {
-      return response(200, { data: await confirmRegistration(jsonBody(event)) }, requestId);
-    }
-    if (method === "POST" && path === "/v1/auth/resend-code") {
-      return response(200, { data: await resendConfirmation(jsonBody(event)) }, requestId);
-    }
-    if (method === "POST" && path === "/v1/auth/login") {
-      return response(200, { data: await login(jsonBody(event)) }, requestId);
-    }
-    if (method === "POST" && path === "/v1/auth/forgot-password") {
-      return response(200, { data: await startPasswordReset(jsonBody(event)) }, requestId);
-    }
-    if (method === "POST" && path === "/v1/auth/reset-password") {
-      return response(200, { data: await completePasswordReset(jsonBody(event)) }, requestId);
-    }
+    if (method === "POST" && path === "/v1/auth/register") return response(201, { data: await registerAccount(jsonBody(event)) }, requestId);
+    if (method === "POST" && path === "/v1/auth/confirm") return response(200, { data: await confirmRegistration(jsonBody(event)) }, requestId);
+    if (method === "POST" && path === "/v1/auth/resend-code") return response(200, { data: await resendConfirmation(jsonBody(event)) }, requestId);
+    if (method === "POST" && path === "/v1/auth/login") return response(200, { data: await login(jsonBody(event)) }, requestId);
+    if (method === "POST" && path === "/v1/auth/forgot-password") return response(200, { data: await startPasswordReset(jsonBody(event)) }, requestId);
+    if (method === "POST" && path === "/v1/auth/reset-password") return response(200, { data: await completePasswordReset(jsonBody(event)) }, requestId);
     if (method === "POST" && path === "/v1/auth/logout") {
       requireAuth(event);
       return response(200, { data: await signOut(bearerToken(event)) }, requestId);
     }
 
     if (method === "GET" && path === "/v1/me") {
-      const identity = requireAuth(event);
-      const profile = await currentProfile(event);
-      return response(200, {
-        data: {
-          identity: { userId: identity.userId, username: identity.username, email: identity.email },
-          profile: profile ?? null,
-        },
-      }, requestId);
+      const identity = requireAuth(event); const profile = await currentProfile(event);
+      return response(200, { data: {
+        identity: { userId: identity.userId, username: identity.username, email: identity.email },
+        profile: profile ?? null,
+      } }, requestId);
     }
-
     if (method === "PATCH" && path === "/v1/me") {
       const identity = requireAuth(event);
       return response(200, { data: await updateProfile(identity.userId, jsonBody(event)) }, requestId);
     }
-
     if (method === "POST" && path === "/v1/onboarding") {
       const identity = requireAuth(event);
-      if (!identity.email) throw badRequest("The verified Cognito email claim is missing.");
-      return response(201, {
-        data: await submitOnboarding(identity.userId, identity.email, jsonBody(event)),
-      }, requestId);
+      if (!identity.email || identity.claims.email_verified !== "true") {
+        throw badRequest("Verify your email address before completing onboarding.");
+      }
+      return response(201, { data: await submitOnboarding(identity.userId, identity.email, jsonBody(event)) }, requestId);
     }
-
     const reviewMatch = path.match(/^\/v1\/admin\/onboarding\/([^/]+)$/);
     if (method === "PATCH" && reviewMatch) {
-      const admin = await requireActiveProfile(event, ["ADMIN"]);
-      const body = jsonBody(event);
+      const admin = await requireActiveProfile(event, ["ADMIN"]); const body = jsonBody(event);
       if (body.decision !== "APPROVED" && body.decision !== "REJECTED") {
         throw badRequest("decision must be APPROVED or REJECTED.");
       }
-      return response(200, {
-        data: await reviewOnboarding(admin.userId, decodeURIComponent(reviewMatch[1]), body.decision),
-      }, requestId);
+      return response(200, { data: await reviewOnboarding(admin.userId, decodeURIComponent(reviewMatch[1]), body.decision) }, requestId);
     }
-
     throw notFound("No API route matches this request.");
   } catch (error) {
     return errorResponse(error, requestId);

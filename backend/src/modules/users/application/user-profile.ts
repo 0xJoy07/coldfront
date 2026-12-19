@@ -6,82 +6,58 @@ import type { HttpApiEvent } from "../../../shared/http/types.js";
 
 export type UserRole = "VOLUNTEER" | "SHELTER_MANAGER" | "COLLECTION_MANAGER" | "ADMIN" | "DONOR";
 export type UserProfile = {
-  userId: string;
-  email: string;
-  displayName: string;
-  phone?: string;
-  role: UserRole;
-  organizationId?: string;
+  userId: string; email: string; displayName: string; phone?: string; role: UserRole;
+  organizationId?: string; orgRolePk?: string; roleUserSk?: string;
   accountStatus: "ACTIVE" | "PENDING_REVIEW" | "DISABLED";
   onboardingStatus: "NOT_STARTED" | "PENDING_REVIEW" | "APPROVED" | "REJECTED";
-  serviceRegionId?: string;
-  createdAt: string;
-  updatedAt: string;
+  serviceRegionId?: string; createdAt: string; updatedAt: string;
 };
 
 export async function getProfile(userId: string): Promise<UserProfile | undefined> {
-  const result = await db.send(new GetCommand({
-    TableName: tableName("users"), Key: { userId },
-  }));
+  const result = await db.send(new GetCommand({ TableName: tableName("users"), Key: { userId } }));
   return result.Item as UserProfile | undefined;
 }
-
 export async function currentProfile(event: HttpApiEvent): Promise<UserProfile | undefined> {
   const identity = requireAuth(event);
   return getProfile(identity.userId);
 }
-
-export async function requireActiveProfile(
-  event: HttpApiEvent,
-  roles?: readonly UserRole[],
-): Promise<UserProfile> {
+export async function requireActiveProfile(event: HttpApiEvent, roles?: readonly UserRole[]): Promise<UserProfile> {
   const identity = requireAuth(event);
   const profile = await getProfile(identity.userId);
   if (!profile) throw notFound("Complete onboarding to create your user profile.");
   if (profile.accountStatus !== "ACTIVE") {
     throw forbidden(profile.accountStatus === "PENDING_REVIEW"
-      ? "Your organization account is awaiting approval."
-      : "Your account is disabled.");
+      ? "Your organization account is awaiting approval." : "Your account is disabled.");
   }
-  if (roles && !roles.includes(profile.role)) {
-    throw forbidden("Your account role cannot access this resource.");
-  }
+  if (roles && !roles.includes(profile.role)) throw forbidden("Your account role cannot access this resource.");
   return profile;
 }
-
-export async function updateProfile(
-  userId: string,
-  input: Record<string, unknown>,
-): Promise<UserProfile> {
+export async function updateProfile(userId: string, input: Record<string, unknown>): Promise<UserProfile> {
   const updates: string[] = [];
   const names: Record<string, string> = {};
-  const values: Record<string, unknown> = { ":updatedAt": new Date().toISOString() };
+  const values: Record<string, unknown> = {
+    ":updatedAt": new Date().toISOString(), ":disabled": "DISABLED",
+  };
   if (input.displayName !== undefined) {
     if (typeof input.displayName !== "string" || input.displayName.trim().length < 1 || input.displayName.trim().length > 80) {
       throw badRequest("displayName must contain between 1 and 80 characters.");
     }
-    names["#displayName"] = "displayName";
-    values[":displayName"] = input.displayName.trim();
+    names["#displayName"] = "displayName"; values[":displayName"] = input.displayName.trim();
     updates.push("#displayName = :displayName");
   }
   if (input.phone !== undefined) {
     if (typeof input.phone !== "string" || (input.phone && !/^\+[1-9]\d{7,14}$/.test(input.phone))) {
       throw badRequest("phone must use international format, for example +919876543210.");
     }
-    names["#phone"] = "phone";
-    values[":phone"] = input.phone || null;
+    names["#phone"] = "phone"; values[":phone"] = input.phone || null;
     updates.push("#phone = :phone");
   }
   if (!updates.length) throw badRequest("Provide displayName or phone to update.");
-  names["#updatedAt"] = "updatedAt";
-  updates.push("#updatedAt = :updatedAt");
-
+  names["#updatedAt"] = "updatedAt"; updates.push("#updatedAt = :updatedAt");
   const result = await db.send(new UpdateCommand({
-    TableName: tableName("users"),
-    Key: { userId },
+    TableName: tableName("users"), Key: { userId },
     UpdateExpression: `SET ${updates.join(", ")}`,
-    ExpressionAttributeNames: names,
-    ExpressionAttributeValues: values,
+    ExpressionAttributeNames: names, ExpressionAttributeValues: values,
     ConditionExpression: "attribute_exists(userId) AND accountStatus <> :disabled",
     ReturnValues: "ALL_NEW",
   }));

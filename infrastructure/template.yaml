@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: Blanket Run API - Lambda, API Gateway HTTP API and Cognito JWT authorization.
+Description: Blanket Run modular monolith API - one Lambda, API Gateway HTTP API and Cognito JWT authorization.
 
 Parameters:
   Environment:
@@ -9,10 +9,10 @@ Parameters:
     AllowedPattern: '^[a-z0-9-]+$'
   CognitoUserPoolId:
     Type: String
-    Description: Existing Cognito User Pool ID in this AWS region.
+    Description: User Pool ID output from infrastructure/cognito.yaml.
   CognitoAppClientId:
     Type: String
-    Description: App client ID accepted by the HTTP API JWT authorizer.
+    Description: Public app client ID output from infrastructure/cognito.yaml.
   AllowedOrigins:
     Type: CommaDelimitedList
     Default: http://localhost:5173
@@ -23,12 +23,13 @@ Globals:
     Runtime: nodejs22.x
     Timeout: 15
     MemorySize: 256
-    Architectures:
-      - arm64
+    Architectures: [arm64]
     Environment:
       Variables:
         ENVIRONMENT: !Ref Environment
         CORS_ALLOW_ORIGIN: !Select [0, !Ref AllowedOrigins]
+        COGNITO_REGION: !Ref AWS::Region
+        COGNITO_APP_CLIENT_ID: !Ref CognitoAppClientId
 
 Resources:
   BlanketRunHttpApi:
@@ -37,16 +38,8 @@ Resources:
       StageName: !Ref Environment
       CorsConfiguration:
         AllowOrigins: !Ref AllowedOrigins
-        AllowHeaders:
-          - authorization
-          - content-type
-          - idempotency-key
-        AllowMethods:
-          - GET
-          - POST
-          - PATCH
-          - DELETE
-          - OPTIONS
+        AllowHeaders: [authorization, content-type, idempotency-key]
+        AllowMethods: [GET, POST, PATCH, DELETE, OPTIONS]
         MaxAge: 600
       Auth:
         DefaultAuthorizer: CognitoJwtAuthorizer
@@ -55,8 +48,7 @@ Resources:
             IdentitySource: "$request.header.Authorization"
             JwtConfiguration:
               issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${CognitoUserPoolId}"
-              audience:
-                - !Ref CognitoAppClientId
+              audience: [!Ref CognitoAppClientId]
 
   BlanketRunApiFunction:
     Type: AWS::Serverless::Function
@@ -65,20 +57,13 @@ Resources:
       CodeUri: ../backend/
       Handler: src/index.handler
       Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Sub "blanket-run-users-${Environment}"
-        - DynamoDBCrudPolicy:
-            TableName: !Sub "blanket-run-collection-points-${Environment}"
-        - DynamoDBCrudPolicy:
-            TableName: !Sub "blanket-run-shelters-${Environment}"
-        - DynamoDBCrudPolicy:
-            TableName: !Sub "blanket-run-shelter-needs-${Environment}"
-        - DynamoDBCrudPolicy:
-            TableName: !Sub "blanket-run-inventory-bundles-${Environment}"
-        - DynamoDBCrudPolicy:
-            TableName: !Sub "blanket-run-claims-${Environment}"
-        - DynamoDBCrudPolicy:
-            TableName: !Sub "blanket-run-idempotency-${Environment}"
+        - DynamoDBCrudPolicy: { TableName: !Sub "blanket-run-users-${Environment}" }
+        - DynamoDBCrudPolicy: { TableName: !Sub "blanket-run-collection-points-${Environment}" }
+        - DynamoDBCrudPolicy: { TableName: !Sub "blanket-run-shelters-${Environment}" }
+        - DynamoDBCrudPolicy: { TableName: !Sub "blanket-run-shelter-needs-${Environment}" }
+        - DynamoDBCrudPolicy: { TableName: !Sub "blanket-run-inventory-bundles-${Environment}" }
+        - DynamoDBCrudPolicy: { TableName: !Sub "blanket-run-claims-${Environment}" }
+        - DynamoDBCrudPolicy: { TableName: !Sub "blanket-run-idempotency-${Environment}" }
       Events:
         Health:
           Type: HttpApi
@@ -86,8 +71,49 @@ Resources:
             ApiId: !Ref BlanketRunHttpApi
             Path: /health
             Method: GET
-            Auth:
-              Authorizer: NONE
+            Auth: { Authorizer: NONE }
+        AuthRegister:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BlanketRunHttpApi
+            Path: /v1/auth/register
+            Method: POST
+            Auth: { Authorizer: NONE }
+        AuthConfirm:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BlanketRunHttpApi
+            Path: /v1/auth/confirm
+            Method: POST
+            Auth: { Authorizer: NONE }
+        AuthResend:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BlanketRunHttpApi
+            Path: /v1/auth/resend-code
+            Method: POST
+            Auth: { Authorizer: NONE }
+        AuthLogin:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BlanketRunHttpApi
+            Path: /v1/auth/login
+            Method: POST
+            Auth: { Authorizer: NONE }
+        AuthForgotPassword:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BlanketRunHttpApi
+            Path: /v1/auth/forgot-password
+            Method: POST
+            Auth: { Authorizer: NONE }
+        AuthResetPassword:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BlanketRunHttpApi
+            Path: /v1/auth/reset-password
+            Method: POST
+            Auth: { Authorizer: NONE }
         ApiRoutes:
           Type: HttpApi
           Properties:
@@ -98,15 +124,14 @@ Resources:
     Metadata:
       BuildMethod: esbuild
       BuildProperties:
-        EntryPoints:
-          - src/index.ts
+        EntryPoints: [src/index.ts]
         Target: es2022
         Sourcemap: true
         Minify: true
 
 Outputs:
   ApiBaseUrl:
-    Description: Base URL for the deployed Blanket Run HTTP API.
+    Description: Base URL for the Blanket Run HTTP API.
     Value: !Sub "https://${BlanketRunHttpApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}"
   ApiFunctionName:
     Value: !Ref BlanketRunApiFunction
