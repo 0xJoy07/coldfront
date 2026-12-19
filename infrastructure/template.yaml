@@ -63,6 +63,11 @@ Resources:
       CodeUri: ../backend/
       Handler: index.handler
       Tracing: Active
+      LoggingConfig:
+        LogFormat: JSON
+        ApplicationLogLevel: INFO
+        SystemLogLevel: WARN
+        LogGroup: !Ref BlanketRunLambdaLogs
       Policies:
         - arn:aws:iam::aws:policy/AWSXrayWriteOnlyAccess
         - DynamoDBCrudPolicy: { TableName: !Sub "blanket-run-users-${Environment}" }
@@ -165,7 +170,7 @@ Resources:
   BlanketRunLambdaLogs:
     Type: AWS::Logs::LogGroup
     Properties:
-      LogGroupName: !Sub "/aws/lambda/blanket-run-api-${Environment}"
+      LogGroupName: !Sub "/aws/blanket-run/lambda/blanket-run-api-${Environment}"
       RetentionInDays: 30
 
   BlanketRunAlertsTopic:
