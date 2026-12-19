@@ -13,7 +13,7 @@ The application is deployed to the dev environment in ap-south-1. Do not treat t
 ## Operations controls added to the SAM stack
 
 - API Gateway access logs at /aws/apigateway/blanket-run-<environment>, retained 30 days.
-- Lambda logs at /aws/lambda/blanket-run-api-<environment>, retained 30 days.
+- Lambda logs at /aws/blanket-run/lambda/blanket-run-api-<environment>, retained 30 days.
 - API Gateway default throttling: 50 requests/second, burst 100. Tune from observed traffic; this is not a capacity guarantee.
 - AWS X-Ray active tracing for Lambda.
 - CloudWatch alarms for Lambda errors, throttles, high duration (12 seconds), and API Gateway 5xx responses.
@@ -112,7 +112,7 @@ Select Asia Pacific (Mumbai), ap-south-1.
 
 1. CloudWatch -> Log groups:
    - /aws/apigateway/blanket-run-dev exists with 30-day retention.
-   - /aws/lambda/blanket-run-api-dev exists with 30-day retention.
+   - /aws/blanket-run/lambda/blanket-run-api-dev exists with 30-day retention.
 2. CloudWatch -> Dashboards -> blanket-run-dev:
    - API request/5xx and Lambda error/throttle/duration widgets load.
 3. CloudWatch -> Alarms:
