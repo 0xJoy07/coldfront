@@ -124,7 +124,7 @@ export default function SignUp(){
         </form>
       </>}
       {stage==='pending'&&<div className="py-10 text-center"><h1 className="font-hero text-4xl">Application submitted</h1>
-        <p className="mt-3 text-slate-700">Your organization account is awaiting administrator approval. You can sign in again after it has been reviewed.</p>
+        <p className="mt-3 text-slate-700">Your volunteer or organization application is awaiting administrator approval. You can sign in again after it has been reviewed.</p>
         <a href={routes.login} className="mt-6 inline-block font-semibold underline">Return to sign in</a></div>}
       <p className="mt-6 text-center text-sm text-slate-700">Already have an account? <a href={routes.login} className="font-semibold underline">Sign in</a></p>
     </motion.section>
