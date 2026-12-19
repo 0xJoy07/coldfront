@@ -68,6 +68,26 @@ async function main() {
   assert.equal(forbiddenRole.statusCode, 400);
   assert.match(forbiddenRole.body, /Choose Volunteer/i);
 
+
+  for (const [method, path] of [
+    ["POST", "/v1/collection-points"],
+    ["GET", "/v1/collection-points"],
+    ["POST", "/v1/inventory"],
+    ["GET", "/v1/inventory"],
+    ["POST", "/v1/shelters"],
+    ["GET", "/v1/shelters"],
+    ["POST", "/v1/shelters/needs"],
+    ["GET", "/v1/shelters/needs"],
+    ["GET", "/v1/shelters/needs/need-123"],
+    ["PATCH", "/v1/shelters/needs/need-123"],
+  ] as const) {
+    const protectedRoute = await handler(event(method, path, {
+      contentType: method === "GET" ? undefined : "application/json",
+      body: method === "GET" ? undefined : {},
+    }));
+    assert.equal(protectedRoute.statusCode, 401);
+  }
+
   const missingRoute = await handler(event("GET", "/v1/unknown"));
   assert.equal(missingRoute.statusCode, 404);
 
@@ -85,6 +105,6 @@ async function main() {
     (value) => objectBody(value),
   ), ApiError);
 
-  console.log("API smoke tests passed: health, protected identity, registration validation, verified-email onboarding guard, role validation and JSON parsing.");
+  console.log("API smoke tests passed: health, protected identity, registration validation, onboarding guards, core application route authentication and JSON parsing.");
 }
 main().catch((error) => { console.error("API smoke tests failed.", error); throw error; });
