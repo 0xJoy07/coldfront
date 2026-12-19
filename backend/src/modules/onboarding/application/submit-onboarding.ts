@@ -45,9 +45,9 @@ export async function submitOnboarding(userId: string, email: string, input: Rec
   const now = new Date().toISOString();
   const profile: UserProfile = {
     userId, email, displayName, ...(phone ? { phone } : {}), role: role as UserRole,
-    accountStatus: role === "VOLUNTEER" ? "ACTIVE" : "PENDING_REVIEW",
-    onboardingStatus: role === "VOLUNTEER" ? "APPROVED" : "PENDING_REVIEW",
-    onboardingStatusPk: role === "VOLUNTEER" ? "APPROVED" : "PENDING_REVIEW",
+    accountStatus: "PENDING_REVIEW",
+    onboardingStatus: "PENDING_REVIEW",
+    onboardingStatusPk: "PENDING_REVIEW",
     onboardingStatusSk: `${now}#${userId}`,
     ...(role === "VOLUNTEER" ? { serviceRegionId: regionId } : {}),
     createdAt: now, updatedAt: now,
@@ -119,10 +119,11 @@ export async function listPendingOnboarding() {
     exclusiveStartKey = result.LastEvaluatedKey;
   } while (exclusiveStartKey);
   return applications.filter((item) =>
-    item.role === "SHELTER_MANAGER" || item.role === "COLLECTION_MANAGER"
+    item.role === "VOLUNTEER" || item.role === "SHELTER_MANAGER" || item.role === "COLLECTION_MANAGER"
   ).map((item) => ({
     userId: item.userId, email: item.email, displayName: item.displayName,
     phone: item.phone, role: item.role, organizationId: item.organizationId,
+    serviceRegionId: item.serviceRegionId,
     onboardingStatus: item.onboardingStatus, createdAt: item.createdAt,
   }));
 }
@@ -133,18 +134,17 @@ export async function reviewOnboarding(
   if (adminUserId === targetUserId) throw new ApiError(403, "SELF_APPROVAL_NOT_ALLOWED", "Administrators cannot approve their own account.");
   const result = await db.send(new GetCommand({ TableName: tableName("users"), Key: { userId: targetUserId } }));
   const profile = result.Item as UserProfile | undefined;
-  if (!profile || !profile.organizationId ||
-      (profile.role !== "SHELTER_MANAGER" && profile.role !== "COLLECTION_MANAGER") ||
-      profile.onboardingStatus !== "PENDING_REVIEW") {
-    throw new ApiError(404, "ONBOARDING_NOT_FOUND", "A pending organization application was not found.");
+  const reviewableRole = profile?.role === "VOLUNTEER" ||
+    profile?.role === "SHELTER_MANAGER" || profile?.role === "COLLECTION_MANAGER";
+  if (!profile || !reviewableRole || profile.onboardingStatus !== "PENDING_REVIEW" ||
+      (profile.role !== "VOLUNTEER" && !profile.organizationId)) {
+    throw new ApiError(404, "ONBOARDING_NOT_FOUND", "A pending application was not found.");
   }
-  const approved = decision === "APPROVED"; const now = new Date().toISOString();
-  const entityTable = profile.role === "SHELTER_MANAGER" ? "shelters" : "collection-points";
-  const entityKey = profile.role === "SHELTER_MANAGER" ? "shelterId" : "collectionPointId";
-  const status = approved ? "ACTIVE" : "INACTIVE";
-  const statusSortKey = `${status}#${profile.organizationId}`;
-  await db.send(new TransactWriteCommand({ TransactItems: [
-    { Update: {
+
+  const approved = decision === "APPROVED";
+  const now = new Date().toISOString();
+  const transactItems: NonNullable<TransactWriteCommandInput["TransactItems"]> = [{
+    Update: {
       TableName: tableName("users"), Key: { userId: targetUserId },
       UpdateExpression: "SET accountStatus = :accountStatus, onboardingStatus = :onboardingStatus, onboardingStatusPk = :onboardingStatusPk, onboardingStatusSk = :onboardingStatusSk, updatedAt = :updatedAt",
       ExpressionAttributeValues: {
@@ -152,10 +152,18 @@ export async function reviewOnboarding(
         ":onboardingStatus": decision, ":onboardingStatusPk": decision,
         ":onboardingStatusSk": `${now}#${targetUserId}`,
         ":updatedAt": now, ":pending": "PENDING_REVIEW",
+        ":pendingAccount": "PENDING_REVIEW",
       },
-      ConditionExpression: "onboardingStatus = :pending",
-    } },
-    { Update: {
+      ConditionExpression: "onboardingStatus = :pending AND accountStatus = :pendingAccount",
+    },
+  }];
+
+  if (profile.role !== "VOLUNTEER") {
+    const entityTable = profile.role === "SHELTER_MANAGER" ? "shelters" : "collection-points";
+    const entityKey = profile.role === "SHELTER_MANAGER" ? "shelterId" : "collectionPointId";
+    const status = approved ? "ACTIVE" : "INACTIVE";
+    const statusSortKey = `${status}#${profile.organizationId}`;
+    transactItems.push({ Update: {
       TableName: tableName(entityTable), Key: { [entityKey]: profile.organizationId },
       UpdateExpression: "SET #status = :status, #statusSk = :statusSk, updatedAt = :updatedAt",
       ExpressionAttributeNames: {
@@ -167,7 +175,9 @@ export async function reviewOnboarding(
         ":expectedStatus": profile.role === "SHELTER_MANAGER" ? "VERIFICATION_PENDING" : "INACTIVE",
       },
       ConditionExpression: "attribute_exists(#entityId) AND #status = :expectedStatus",
-    } },
-  ] }));
+    } });
+  }
+
+  await db.send(new TransactWriteCommand({ TransactItems: transactItems }));
   return { userId: targetUserId, onboardingStatus: decision, accountStatus: approved ? "ACTIVE" : "DISABLED" };
 }
