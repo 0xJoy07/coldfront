@@ -9,6 +9,7 @@ export type HttpApiEvent = {
   body?: string | null;
   isBase64Encoded?: boolean;
   pathParameters?: Record<string, string | undefined>;
+  queryStringParameters?: Record<string, string | undefined> | null;
   requestContext: {
     requestId?: string;
     stage?: string;
