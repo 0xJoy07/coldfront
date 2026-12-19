@@ -11,8 +11,8 @@ const info = {
     'Use Blanket Run only with accurate account and organization information. Shelter and collection-point registrations require administrator review before their records become operational.',
     'Until inventory, matching, claims and delivery APIs are connected, dashboard operational changes are sample data only. Do not rely on them to arrange real pickups, deliveries or emergency assistance.'],
   [routes.help]: ['Help center',
-    'Create an account with a verified email address, then choose Volunteer, Shelter or Collection Point during onboarding. Volunteers can access the current demo workspace after onboarding. Organization accounts wait for administrator approval.',
-    'Shelter and collection-point applicants should enter their actual service region, address and map coordinates. An administrator reviews pending applications before activation.',
+    'Create an account with a verified email address, then choose Volunteer, Shelter or Collection Point during onboarding. All three account types require administrator approval before accessing operational features.',
+    'All applicants remain pending until an administrator reviews the application. Shelter and collection-point applicants should also enter their actual service region, address and map coordinates.',
     'Inventory, shelter needs, matches and deliveries are currently preview workflows using sample browser data. They will be connected to the live API in subsequent implementation steps.'],
 }
 export default function Information(){
