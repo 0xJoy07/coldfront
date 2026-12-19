@@ -6,3 +6,7 @@ backend/.env.*
 dist/
 coverage/
 .DS_Store
+
+# AWS SAM build output and local deployment settings
+.aws-sam/
+/infrastructure/samconfig.toml
