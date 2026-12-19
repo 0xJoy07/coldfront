@@ -36,6 +36,12 @@ Resources:
     Type: AWS::Serverless::HttpApi
     Properties:
       StageName: !Ref Environment
+      AccessLogSettings:
+        DestinationArn: !GetAtt BlanketRunApiAccessLogs.Arn
+        Format: '{"requestId":"$context.requestId","sourceIp":"$context.identity.sourceIp","requestTime":"$context.requestTime","method":"$context.httpMethod","routeKey":"$context.routeKey","status":"$context.status","responseLength":"$context.responseLength"}'
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 100
+        ThrottlingRateLimit: 50
       CorsConfiguration:
         AllowOrigins: !Ref AllowedOrigins
         AllowHeaders: [authorization, content-type, idempotency-key]
@@ -56,7 +62,9 @@ Resources:
       FunctionName: !Sub "blanket-run-api-${Environment}"
       CodeUri: ../backend/
       Handler: index.handler
+      Tracing: Active
       Policies:
+        - arn:aws:iam::aws:policy/AWSXrayWriteOnlyAccess
         - DynamoDBCrudPolicy: { TableName: !Sub "blanket-run-users-${Environment}" }
         - DynamoDBCrudPolicy: { TableName: !Sub "blanket-run-collection-points-${Environment}" }
         - DynamoDBCrudPolicy: { TableName: !Sub "blanket-run-shelters-${Environment}" }
@@ -148,9 +156,149 @@ Resources:
         Sourcemap: true
         Minify: true
 
+Resources:
+  BlanketRunApiAccessLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/apigateway/blanket-run-${Environment}"
+      RetentionInDays: 30
+
+  BlanketRunLambdaLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/blanket-run-api-${Environment}"
+      RetentionInDays: 30
+
+  BlanketRunAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "blanket-run-alerts-${Environment}"
+
+  LambdaErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "blanket-run-${Environment}-lambda-errors"
+      AlarmDescription: Lambda invocation errors detected.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref BlanketRunApiFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref BlanketRunAlertsTopic]
+
+  LambdaThrottlesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "blanket-run-${Environment}-lambda-throttles"
+      AlarmDescription: Lambda invocations are being throttled.
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref BlanketRunApiFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref BlanketRunAlertsTopic]
+
+  LambdaHighDurationAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "blanket-run-${Environment}-lambda-high-duration"
+      AlarmDescription: Lambda execution duration is above 80 percent of its configured timeout.
+      Namespace: AWS/Lambda
+      MetricName: Duration
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref BlanketRunApiFunction
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 12000
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref BlanketRunAlertsTopic]
+
+  Api5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "blanket-run-${Environment}-api-5xx"
+      AlarmDescription: API Gateway is returning at least five server errors in five minutes.
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions:
+        - Name: ApiId
+          Value: !Ref BlanketRunHttpApi
+        - Name: Stage
+          Value: !Ref Environment
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref BlanketRunAlertsTopic]
+
+  BlanketRunOperationsDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub "blanket-run-${Environment}"
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "metric",
+              "width": 12,
+              "height": 6,
+              "properties": {
+                "title": "Lambda errors, throttles and duration",
+                "view": "timeSeries",
+                "region": "${AWS::Region}",
+                "metrics": [
+                  ["AWS/Lambda", "Errors", "FunctionName", "${BlanketRunApiFunction}"],
+                  ["AWS/Lambda", "Throttles", "FunctionName", "${BlanketRunApiFunction}"],
+                  ["AWS/Lambda", "Duration", "FunctionName", "${BlanketRunApiFunction}", {"stat": "p95", "yAxis": "right"}]
+                ],
+                "period": 300,
+                "stat": "Sum"
+              }
+            },
+            {
+              "type": "metric",
+              "width": 12,
+              "height": 6,
+              "properties": {
+                "title": "API Gateway requests and server errors",
+                "view": "timeSeries",
+                "region": "${AWS::Region}",
+                "metrics": [
+                  ["AWS/ApiGateway", "Count", "ApiId", "${BlanketRunHttpApi}", "Stage", "${Environment}"],
+                  ["AWS/ApiGateway", "5xx", "ApiId", "${BlanketRunHttpApi}", "Stage", "${Environment}"]
+                ],
+                "period": 300,
+                "stat": "Sum"
+              }
+            }
+          ]
+        }
+
 Outputs:
   ApiBaseUrl:
     Description: Base URL for the Blanket Run HTTP API.
     Value: !Sub "https://${BlanketRunHttpApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}"
   ApiFunctionName:
     Value: !Ref BlanketRunApiFunction
+  AlertsTopicArn:
+    Description: Subscribe an email endpoint to receive operational alarms.
+    Value: !Ref BlanketRunAlertsTopic
+  OperationsDashboardName:
+    Value: !Sub "blanket-run-${Environment}"
