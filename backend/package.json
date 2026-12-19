@@ -15,7 +15,8 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "test:unit:matching": "tsx tests/unit/matching-allocation.test.ts"
+    "test:unit:matching": "tsx tests/unit/matching-allocation.test.ts",
+    "test:integration:claim-lifecycle": "tsx tests/integration/claim-lifecycle.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.800.0",
