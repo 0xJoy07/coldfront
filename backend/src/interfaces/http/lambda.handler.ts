@@ -32,7 +32,12 @@ function jsonBody(event: HttpApiEvent) { return parseJsonBody(event, objectBody)
 export async function handler(event: HttpApiEvent): Promise<HttpApiResponse> {
   const requestId = event.requestContext.requestId;
   const method = event.requestContext.http.method.toUpperCase();
-  const path = event.rawPath ?? event.requestContext.http.path;
+  const rawPath = event.rawPath ?? event.requestContext.http.path;
+  const stage = event.requestContext.stage;
+  const stagePrefix = stage && stage !== "$default" ? `/${stage}` : undefined;
+  const path = stagePrefix && (rawPath === stagePrefix || rawPath.startsWith(`${stagePrefix}/`))
+    ? rawPath.slice(stagePrefix.length) || "/"
+    : rawPath;
   try {
     if (method === "OPTIONS") return { statusCode: 204, headers: corsHeaders, body: "" };
     if (method === "GET" && path === "/health") {

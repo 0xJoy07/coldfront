@@ -55,7 +55,7 @@ Resources:
     Properties:
       FunctionName: !Sub "blanket-run-api-${Environment}"
       CodeUri: ../backend/
-      Handler: src/index.handler
+      Handler: index.handler
       Policies:
         - DynamoDBCrudPolicy: { TableName: !Sub "blanket-run-users-${Environment}" }
         - DynamoDBCrudPolicy: { TableName: !Sub "blanket-run-collection-points-${Environment}" }

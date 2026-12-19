@@ -11,6 +11,7 @@ export type HttpApiEvent = {
   pathParameters?: Record<string, string | undefined>;
   requestContext: {
     requestId?: string;
+    stage?: string;
     http: { method: string; path: string };
     authorizer?: { jwt?: { claims?: JwtClaims; scopes?: string[] } };
   };

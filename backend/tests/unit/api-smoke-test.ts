@@ -20,7 +20,7 @@ const assert = {
 };
 
 function event(method: string, path: string, options: {
-  claims?: Record<string, string>; body?: unknown; contentType?: string;
+  claims?: Record<string, string>; body?: unknown; contentType?: string; stage?: string;
 } = {}) {
   return {
     version: "2.0", rawPath: path,
@@ -28,6 +28,7 @@ function event(method: string, path: string, options: {
     ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
     requestContext: {
       requestId: "local-smoke-test", http: { method, path },
+      ...(options.stage ? { stage: options.stage } : {}),
       ...(options.claims ? { authorizer: { jwt: { claims: options.claims } } } : {}),
     },
   } as HttpApiEvent;
@@ -37,6 +38,10 @@ async function main() {
   const health = await handler(event("GET", "/health"));
   assert.equal(health.statusCode, 200);
   assert.match(health.body, /"status":"ok"/);
+
+  const stageHealth = await handler(event("GET", "/dev/health", { stage: "dev" }));
+  assert.equal(stageHealth.statusCode, 200);
+  assert.match(stageHealth.body, /"status":"ok"/);
 
   const unauthenticated = await handler(event("GET", "/v1/me"));
   assert.equal(unauthenticated.statusCode, 401);
