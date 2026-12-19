@@ -156,7 +156,6 @@ Resources:
         Sourcemap: true
         Minify: true
 
-Resources:
   BlanketRunApiAccessLogs:
     Type: AWS::Logs::LogGroup
     Properties:
