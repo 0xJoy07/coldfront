@@ -300,3 +300,529 @@ All lifecycle actions update the bundle, need, claim and idempotency record in a
 - Shelter listing uses the new `byContactUser` GSI. Deploy the updated DynamoDB template before using it.
 - Need updates use DynamoDB conditional writes and optimistic concurrency (`version`).
 
+
+
+---
+
+# Frontend integration quick reference
+
+## Deployed development environment
+
+- **Base URL:** https://im1n4d5y7d.execute-api.ap-south-1.amazonaws.com/dev
+- **AWS region:** ap-south-1 (Mumbai)
+- **Cognito User Pool:** ap-south-1_6Evnwl3xY
+- **Cognito app client:** 4patk53kst0do50lr6g1oqohj3
+
+Set this in frontend/.env:
+
+~~~dotenv
+VITE_API_BASE_URL=https://im1n4d5y7d.execute-api.ap-south-1.amazonaws.com/dev
+~~~
+
+Read the URL from the environment in one shared API client; do not hardcode it in page components. This URL is the dev environment, not production.
+
+## Headers and authorization
+
+Public endpoints (no Authorization header): GET /health; POST /v1/auth/register; /confirm; /resend-code; /login; /refresh; /forgot-password; /reset-password.
+
+All other endpoints require a Cognito JWT:
+
+~~~http
+Authorization: Bearer <COGNITO_ID_TOKEN>
+Content-Type: application/json
+Accept: application/json
+~~~
+
+Use the ID token returned by login for normal protected routes. Exception: POST /v1/auth/logout requires the Cognito **access token** because it calls GlobalSignOut. POST /v1/auth/refresh receives the **refresh token in its JSON body**. API Gateway validates JWT signature, issuer, expiry and app-client audience. Backend identity comes from verified JWT sub; role/account status come from DynamoDB. Never trust userId, role, volunteerId or managerId supplied by the browser.
+
+Claim creation and pickup/delivery/cancel also require:
+
+~~~http
+Idempotency-Key: <unique-key>
+~~~
+
+Key length is 8–128; allowed characters are letters, digits, dot, underscore, colon and hyphen. Reuse the same key only to retry the exact same request. Use a new key for a new action.
+
+Login response contains idToken, accessToken, refreshToken, expiresIn and tokenType. Refresh returns new ID/access tokens but no new refresh token, so retain the existing refresh token. Current SPA token storage is sessionStorage. MFA challenge handling is not implemented.
+
+## Response and error envelopes
+
+Success:
+
+~~~json
+{
+  "data": {},
+  "requestId": "API_GATEWAY_REQUEST_ID"
+}
+~~~
+
+Claim responses additionally include replayed.
+
+Lambda error:
+
+~~~json
+{
+  "error": {
+    "code": "BAD_REQUEST",
+    "message": "Human-readable explanation."
+  },
+  "requestId": "API_GATEWAY_REQUEST_ID"
+}
+~~~
+
+An optional error.details may be present. API Gateway JWT rejection can happen before Lambda and may have a different body.
+
+| Status | Meaning |
+|---|---|
+| 200 | Read/update/action or idempotent replay |
+| 201 | Created |
+| 204 | CORS preflight |
+| 400 | Invalid request |
+| 401 | Missing/invalid authentication |
+| 403 | Pending/disabled account or wrong role |
+| 404 | Missing route/resource or resource not owned |
+| 409 | State, idempotency or version conflict; refetch before retry |
+| 415 | Content-Type must be application/json |
+| 500 | Unexpected server error; report requestId |
+
+## Endpoint examples
+
+All URLs below are relative to the base URL above.
+
+### Authentication
+
+POST /v1/auth/register — public:
+
+~~~json
+{
+  "email": "volunteer@example.com",
+  "password": "ExamplePassword#123",
+  "displayName": "A Volunteer",
+  "phone": "+919876543210"
+}
+~~~
+
+Phone is optional E.164. Password minimum is 10 characters and must satisfy the Cognito policy (uppercase, lowercase, number, symbol). Response 201:
+
+~~~json
+{
+  "data": {
+    "userSub": "COGNITO_USER_SUB",
+    "userConfirmed": false,
+    "delivery": {
+      "Destination": "v***@example.com",
+      "DeliveryMedium": "EMAIL",
+      "AttributeName": "email"
+    }
+  },
+  "requestId": "..."
+}
+~~~
+
+POST /v1/auth/confirm:
+
+~~~json
+{ "email": "volunteer@example.com", "code": "123456" }
+~~~
+
+Returns data.confirmed = true.
+
+POST /v1/auth/resend-code:
+
+~~~json
+{ "email": "volunteer@example.com" }
+~~~
+
+Returns data.sent = true.
+
+POST /v1/auth/login:
+
+~~~json
+{ "email": "volunteer@example.com", "password": "ExamplePassword#123" }
+~~~
+
+Returns:
+
+~~~json
+{
+  "data": {
+    "idToken": "COGNITO_ID_TOKEN",
+    "accessToken": "COGNITO_ACCESS_TOKEN",
+    "refreshToken": "COGNITO_REFRESH_TOKEN",
+    "expiresIn": 3600,
+    "tokenType": "Bearer"
+  },
+  "requestId": "..."
+}
+~~~
+
+If Cognito requires another sign-in challenge, this version returns 403 AUTH_CHALLENGE_REQUIRED.
+
+POST /v1/auth/refresh:
+
+~~~json
+{ "refreshToken": "COGNITO_REFRESH_TOKEN" }
+~~~
+
+Returns new ID/access tokens, expiry and token type.
+
+POST /v1/auth/forgot-password:
+
+~~~json
+{ "email": "volunteer@example.com" }
+~~~
+
+Returns data.sent = true.
+
+POST /v1/auth/reset-password:
+
+~~~json
+{
+  "email": "volunteer@example.com",
+  "code": "123456",
+  "newPassword": "NewExamplePassword#456"
+}
+~~~
+
+Returns data.reset = true.
+
+POST /v1/auth/logout — Bearer access token, JSON body {}. Returns data.signedOut = true.
+
+### Profile and onboarding
+
+GET /v1/me — ID token required. Returns data.identity and data.profile; profile is null before onboarding. A profile includes role, accountStatus and onboardingStatus, plus role-specific properties.
+
+PATCH /v1/me:
+
+~~~json
+{
+  "displayName": "Updated Name",
+  "phone": "+919876543210"
+}
+~~~
+
+At least one field is required. Returns updated profile in data.
+
+POST /v1/onboarding — verified Cognito email and ID token required. All applicants now start pending review.
+
+Volunteer:
+
+~~~json
+{
+  "role": "VOLUNTEER",
+  "displayName": "A Volunteer",
+  "phone": "+919876543210",
+  "regionId": "KOLKATA-CENTRAL"
+}
+~~~
+
+Shelter manager:
+
+~~~json
+{
+  "role": "SHELTER_MANAGER",
+  "displayName": "Shelter Manager",
+  "phone": "+919876543210",
+  "regionId": "KOLKATA-CENTRAL",
+  "organizationName": "Hope Shelter",
+  "address": {
+    "line1": "12 Park Street",
+    "city": "Kolkata",
+    "state": "West Bengal",
+    "postalCode": "700016"
+  },
+  "location": { "lat": 22.5535, "lng": 88.3520 }
+}
+~~~
+
+Collection manager uses the same organization fields with role COLLECTION_MANAGER. Response 201 is the profile; accountStatus and onboardingStatus are PENDING_REVIEW. Volunteer gets serviceRegionId; organization managers get organizationId. Organization records remain inactive/pending verification until approval. Public onboarding cannot create ADMIN.
+
+### Admin review
+
+Requires active ADMIN profile; admin accounts are provisioned out-of-band.
+
+GET /v1/admin/onboarding returns pending VOLUNTEER, SHELTER_MANAGER and COLLECTION_MANAGER applications:
+
+~~~json
+{
+  "data": [
+    {
+      "userId": "COGNITO_SUB",
+      "email": "volunteer@example.com",
+      "displayName": "A Volunteer",
+      "role": "VOLUNTEER",
+      "serviceRegionId": "KOLKATA-CENTRAL",
+      "onboardingStatus": "PENDING_REVIEW",
+      "createdAt": "2026-12-19T10:00:00.000Z"
+    }
+  ],
+  "requestId": "..."
+}
+~~~
+
+PATCH /v1/admin/onboarding/{userId} body:
+
+~~~json
+{ "decision": "APPROVED" }
+~~~
+
+or:
+
+~~~json
+{ "decision": "REJECTED" }
+~~~
+
+Response:
+
+~~~json
+{
+  "data": {
+    "userId": "COGNITO_SUB",
+    "onboardingStatus": "APPROVED",
+    "accountStatus": "ACTIVE"
+  },
+  "requestId": "..."
+}
+~~~
+
+Rejected accounts become DISABLED/REJECTED. Approval activates the related shelter/collection point transactionally. Self-approval is forbidden.
+
+### Collection points and inventory
+
+Requires active COLLECTION_MANAGER.
+
+POST /v1/collection-points:
+
+~~~json
+{
+  "name": "Central Kolkata Collection Hub",
+  "regionId": "KOLKATA-CENTRAL",
+  "address": {
+    "line1": "12 Park Street",
+    "city": "Kolkata",
+    "state": "West Bengal",
+    "postalCode": "700016"
+  },
+  "location": { "lat": 22.5535, "lng": 88.3520 }
+}
+~~~
+
+Returns 201 collection point with generated collectionPointId, managerId, ACTIVE status and timestamps.
+
+GET /v1/collection-points returns an array of owned collection points.
+
+POST /v1/inventory:
+
+~~~json
+{
+  "collectionPointId": "COLLECTION_POINT_ID",
+  "category": "BLANKET",
+  "quantity": 25,
+  "condition": "GOOD"
+}
+~~~
+
+Category BLANKET/JACKET; optional condition NEW/GOOD/USABLE; quantity positive integer up to 100000. Returns 201 bundle with generated bundleId, copied region/location and AVAILABLE status. Region/location are derived from the owned collection point.
+
+GET /v1/inventory returns owned bundles; optional query collectionPointId. GET /v1/inventory/{bundleId} returns one owned bundle.
+
+### Shelters and needs
+
+Requires active SHELTER_MANAGER.
+
+POST /v1/shelters:
+
+~~~json
+{
+  "name": "Hope Shelter",
+  "regionId": "KOLKATA-CENTRAL",
+  "address": {
+    "line1": "12 Park Street",
+    "city": "Kolkata",
+    "state": "West Bengal",
+    "postalCode": "700016"
+  },
+  "location": { "lat": 22.5535, "lng": 88.3520 }
+}
+~~~
+
+Returns 201 shelter with generated shelterId, contactUserId, ACTIVE status and timestamps. GET /v1/shelters returns caller-owned shelters.
+
+POST /v1/shelters/needs:
+
+~~~json
+{
+  "shelterId": "SHELTER_ID",
+  "category": "BLANKET",
+  "requestedQty": 80,
+  "priority": "CRITICAL",
+  "neededBy": "2027-01-15"
+}
+~~~
+
+Priority optional, defaults MEDIUM; valid LOW/MEDIUM/HIGH/CRITICAL. neededBy optional ISO date/UTC timestamp. Returns 201 need with generated needId, zero counters, remainingQty=requestedQty, OPEN status and version 1.
+
+GET /v1/shelters/needs returns needs for owned shelters; optional shelterId query. GET /v1/shelters/needs/{needId} returns one owned need.
+
+PATCH /v1/shelters/needs/{needId} requires current version:
+
+~~~json
+{
+  "version": 1,
+  "requestedQty": 100,
+  "priority": "HIGH",
+  "neededBy": "2027-01-20"
+}
+~~~
+
+Returns updated need with incremented version. Stale version returns 409; refetch before retry. Commitment counters are only changed by claim lifecycle operations.
+
+### Matching and claims
+
+Requires active VOLUNTEER. Region comes from the approved profile.
+
+GET /v1/matches — optional category (BLANKET, JACKET or comma-separated both) and maxDistanceKm (default 50, range 0–500). Example: /v1/matches?category=BLANKET,JACKET&maxDistanceKm=50.
+
+Representative response:
+
+~~~json
+{
+  "data": {
+    "regionId": "KOLKATA-CENTRAL",
+    "categories": ["BLANKET", "JACKET"],
+    "maxDistanceKm": 50,
+    "count": 1,
+    "matches": [
+      {
+        "bundleId": "BUNDLE_ID",
+        "needId": "NEED_ID",
+        "shelterId": "SHELTER_ID",
+        "collectionPointId": "COLLECTION_POINT_ID",
+        "category": "BLANKET",
+        "bundleQty": 10,
+        "remainingNeed": 20,
+        "priority": "CRITICAL",
+        "distanceKm": 3.4,
+        "neededBy": "2027-01-15"
+      }
+    ]
+  },
+  "requestId": "..."
+}
+~~~
+
+Matching is advisory/read-only; another volunteer may claim a bundle after the response.
+
+POST /v1/claims — ID token and Idempotency-Key required:
+
+~~~json
+{
+  "bundleId": "BUNDLE_ID_FROM_MATCHES",
+  "needId": "NEED_ID_FROM_MATCHES"
+}
+~~~
+
+First success returns 201, data claim with claimId, bundleId, needId, shelterId, collectionPointId, authenticated volunteerId, quantity, status RESERVED, claimedAt and updatedAt; response also has replayed:false. Exact retry with same key/payload returns 200 and replayed:true. Same key with different payload returns 409.
+
+GET /v1/claims returns the authenticated volunteer's claims, newest first.
+
+POST /v1/claims/{claimId}/pickup — send {} and Idempotency-Key; returns updated claim status IN_TRANSIT and pickedUpAt.
+
+POST /v1/claims/{claimId}/delivery — send {} and Idempotency-Key; only after pickup; returns DELIVERED and deliveredAt.
+
+POST /v1/claims/{claimId}/cancel — send {} and Idempotency-Key; only while RESERVED; returns CANCELLED and releases the bundle/demand reservation. IN_TRANSIT cannot be cancelled.
+
+Claim transitions atomically update claim, bundle, need and idempotency records. Client must not supply quantity, volunteer identity or status.
+
+## Frontend implementation rules
+
+1. Build one shared API client using VITE_API_BASE_URL; centralize headers, token injection and error parsing.
+2. Keep token handling in the auth module; do not duplicate storage logic.
+3. GET /v1/me is the source of truth for role and approval state. Login does not imply approval.
+4. Show pending review after onboarding. Operational pages/actions require accountStatus ACTIVE.
+5. Frontend route guards are UX only; backend authorization is authoritative.
+6. Use server-generated IDs.
+7. Use latest need version for updates.
+8. Reuse idempotency key for a retry; new key for a new action.
+9. On 409, refetch and explain conflict. Do not blindly retry with a new key.
+10. Display demand counters separately; never edit them in the browser.
+
+## Manual and AI-agent testing plan
+
+Use dedicated test accounts. Never put real passwords, tokens or AWS credentials in source control or an AI prompt.
+
+1. GET /health → 200 and data.status=ok.
+2. Register test volunteer, confirm email code, login; save returned tokens locally.
+3. GET /v1/me before onboarding → profile null.
+4. POST volunteer onboarding → 201, PENDING_REVIEW.
+5. As pending volunteer, GET /v1/matches and POST /v1/claims → 403.
+6. Login as a separately provisioned active ADMIN; GET /v1/admin/onboarding; PATCH the volunteer with decision APPROVED.
+7. Volunteer GET /v1/me → ACTIVE/APPROVED.
+8. Use approved manager accounts to create collection point, inventory, shelter and need.
+9. Volunteer GET /v1/matches and POST /v1/claims with unique Idempotency-Key.
+10. Repeat exact claim with same key → same claim, replayed true.
+11. Test pickup then delivery using distinct keys.
+12. Separately test cancellation of a RESERVED claim; cancel after pickup must return 409.
+13. Send stale need version → 409.
+14. Test missing/invalid token, wrong role, pending/disabled account and cross-owner resource access.
+
+PowerShell smoke test:
+
+~~~powershell
+$base = "https://im1n4d5y7d.execute-api.ap-south-1.amazonaws.com/dev"
+Invoke-RestMethod -Method Get -Uri "$base/health"
+
+$loginBody = @{
+  email = "volunteer@example.com"
+  password = "REPLACE_WITH_TEST_PASSWORD"
+} | ConvertTo-Json
+
+$login = Invoke-RestMethod -Method Post -Uri "$base/v1/auth/login" -ContentType "application/json" -Body $loginBody
+$idToken = $login.data.idToken
+$headers = @{ Authorization = "Bearer $idToken" }
+
+Invoke-RestMethod -Method Get -Uri "$base/v1/me" -Headers $headers
+Invoke-RestMethod -Method Get -Uri "$base/v1/matches?category=BLANKET&maxDistanceKm=50" -Headers $headers
+~~~
+
+Claim test:
+
+~~~powershell
+$claimHeaders = @{
+  Authorization = "Bearer $idToken"
+  "Idempotency-Key" = "claim-test-000001"
+}
+$claimBody = @{
+  bundleId = "BUNDLE_ID_FROM_MATCHES"
+  needId = "NEED_ID_FROM_MATCHES"
+} | ConvertTo-Json
+
+Invoke-RestMethod -Method Post -Uri "$base/v1/claims" -Headers $claimHeaders -ContentType "application/json" -Body $claimBody
+~~~
+
+Lifecycle action requests send JSON body {} and a fresh Idempotency-Key per distinct action.
+
+### Automated repository tests
+
+Run from backend/ with DynamoDB Local running:
+
+~~~powershell
+npm run typecheck
+npm run test:unit:api
+npm run test:integration:authorization
+npm run test:integration:onboarding-approval
+npm run test:integration:matching
+npm run test:integration:claim-race
+npm run test:integration:claim-lifecycle
+npm run build
+~~~
+
+These exercise the handler and DynamoDB Local. They do not replace deployed Cognito/API Gateway end-to-end tests. CI runs the configured suite.
+
+## Current integration limitations
+
+- The URL and Cognito identifiers above are development-only.
+- Not every dashboard workflow has been migrated from demo/localStorage to live APIs; inspect frontend API service code before assuming a page is wired.
+- Admin review APIs exist, but a dedicated admin review UI is not implemented yet.
+- Password reset endpoints exist; verify frontend screens before assuming the flow is wired.
+- MFA challenge handling is not implemented.
