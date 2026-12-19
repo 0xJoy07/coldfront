@@ -33,7 +33,7 @@ export default function Dashboard(){
       setProfile(result.profile)
     }).catch(cause=>{
       setProfileError(cause instanceof Error?cause.message:'Could not load your profile.')
-      if(cause instanceof Error && /unauthorized|token|sign in/i.test(cause.message)){
+      if(cause instanceof Error && ("status" in cause) && (cause as Error & {status?:number}).status===401){
         void logout().finally(()=>location.replace(routes.login))
       }
     }).finally(()=>setProfileLoading(false))
@@ -105,7 +105,7 @@ export default function Dashboard(){
       <motion.main key={path} initial={{opacity:0,y:10}} animate={{opacity:1,y:0}} className="grid min-w-0 content-start gap-5">
         <div><p className="text-xs font-semibold uppercase tracking-widest">Kolkata · Demo workspace</p><h1 className="mt-1 font-hero text-4xl">{title}</h1></div>
         {message&&<p role="status">{message}</p>}
-        {path===routes.dashboard||path===routes.reports?<Overview path={path} data={data}/>:
+        {path===routes.dashboard||path===routes.reports?<Overview path={path} data={data} role={profile.role}/>:
           path===routes.areas?<div className="grid gap-4 md:grid-cols-2">{areas.map(area=><div className="panel" key={area}>
             <FrostGlass/><h2>{area}</h2><Weather area={area}/>
             <p className="mt-4">Collection point · {total(data.bundles.filter(b=>b.area===area&&b.status==='Available'))} available items</p>

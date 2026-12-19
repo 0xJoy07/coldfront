@@ -1,26 +1,4 @@
-﻿import { routes } from '@/routes'
-
-export const accounts = [
-  {id:'admin', role:'NGO admin', name:'Ananya Sen', start:routes.reports},
-  {id:'collection', role:'Collection manager', name:'Kabir Roy', start:routes.inventory},
-  {id:'shelter', role:'Shelter manager', name:'Mira Das', start:routes.needs},
-  {id:'volunteer', role:'Volunteer', name:'Riya Bose', start:routes.matches},
-]
-export const user = accounts.find(a => a.id === sessionStorage.getItem('cf.role'))
-
-if (user) user.name = localStorage.getItem("cf.name."+user.id) || user.name
-
-// Public preview fixtures only. Never use this check for real data.
-export function login(data: FormData) {
-  const email = String(data.get('email')).trim().toLowerCase()
-  const account = accounts.find(a => email === a.id+'@coldfront.test')
-  if (!account || data.get('password') !== 'Snowfall!26') return false
-  sessionStorage.setItem('cf.role',account.id)
-  location.replace(routes.dashboard)
-  return true
-}
-
-export const areas = ['Salt Lake','Park Street','New Town','Garia']
+﻿export const areas = ['Salt Lake','Park Street','New Town','Garia']
 export const items = ['Blankets','Jackets']
 export const states = ['Available','Reserved','In transit','Delivered'] as const
 export type Bundle = {id:number, area:string, item:string, qty:number, status:typeof states[number], need?:number}

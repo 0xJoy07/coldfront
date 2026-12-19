@@ -2,10 +2,11 @@
 import { useState } from 'react'
 import { motion } from 'motion/react'
 import { Download, ArrowUpRight, PackageOpen, HouseHeart, Truck, CircleCheck } from 'lucide-react'
-import { areas, items, remaining, total, user, type Data } from '@/lib/demo'
+import { areas, items, remaining, total, type Data } from '@/lib/demo'
 import { routes } from '@/routes'
+import type { UserRole } from '@/lib/auth'
 
-export default function Overview({data,path}:{data:Data,path:string}) {
+export default function Overview({data,path,role}:{data:Data,path:string,role:UserRole}) {
   const [category,setCategory]=useState('All items')
   const [area,setArea]=useState(areas[0])
   const filter=(row:{item:string})=>category==='All items'||row.item===category
@@ -93,7 +94,7 @@ export default function Overview({data,path}:{data:Data,path:string}) {
         {n.area} shelter <b>{remaining(n,stock)} {n.item.toLowerCase()} needed</b>
       </a>)}
       {!needs.some(n=>n.urgent && remaining(n,stock)>0) && <p>All urgent requests are covered.</p>}
-      <a className="action mt-4" href={user?.start}>Open {user?.role.toLowerCase()} tools <ArrowUpRight size={16}/></a>
+      <a className="action mt-4" href={role==='VOLUNTEER'?routes.matches:role==='SHELTER_MANAGER'?routes.needs:role==='COLLECTION_MANAGER'?routes.inventory:role==='ADMIN'?routes.reports:routes.dashboard}>Open {role.toLowerCase().replaceAll('_',' ')} tools <ArrowUpRight size={16}/></a>
     </div>
   </>
 }

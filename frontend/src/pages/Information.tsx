@@ -1,19 +1,19 @@
-﻿import FrostGlass from '@/components/ui/fancy-frost-glass'
+import FrostGlass from '@/components/ui/fancy-frost-glass'
 import { anchors, routes, path } from '@/routes'
-import {user} from '@/lib/demo'
+import { hasSession } from '@/lib/auth'
 
 const info = {
   [routes.privacy]: ['Privacy policy',
-    'This preview checks the published demo credentials in your browser. Enter only sample information. The app does not transmit or save the password you type.',
-    'The current role lives in session storage until sign-out or the end of the tab session. Theme, profile names, sample stock and delivery changes remain in local storage across visits and are shared by demo accounts in this browser. Clear this site’s data to reset them.',
-    'Weather requests send fixed Kolkata coordinates to Open-Meteo. Your browser also shares your IP address with the provider. The preview never requests your device location. Hosting providers may log page requests.'],
+    'Blanket Run uses Amazon Cognito for account registration, email verification and sign-in. Verified account identity is used by the backend to access your profile and role in DynamoDB.',
+    'The current browser application keeps short-lived Cognito tokens in session storage for the duration of the tab session. Sign out revokes the Cognito session and clears locally stored tokens. Do not share your credentials.',
+    'The current dashboard inventory, shelter-needs and matching workspace still uses sample data stored in this browser. Those demo operations do not reserve or dispatch real supplies. Weather requests use Open-Meteo; hosting and authentication providers may process standard connection metadata.'],
   [routes.terms]: ['Terms of use',
-    'Use this preview to try donation workflows with fictional data. Do not enter personal details or rely on these records for real pickups or emergency assistance.',
-    'A claim here changes local sample inventory only. It does not contact a shelter, reserve real supplies or dispatch a volunteer. CSV exports stay on your device.'],
+    'Use Blanket Run only with accurate account and organization information. Shelter and collection-point registrations require administrator review before their records become operational.',
+    'Until inventory, matching, claims and delivery APIs are connected, dashboard operational changes are sample data only. Do not rely on them to arrange real pickups, deliveries or emergency assistance.'],
   [routes.help]: ['Help center',
-    'Collection managers register whole bundles at Salt Lake in Inventory. Shelter managers update the total required for each item in Shelter needs.',
-    'Volunteers choose a destination under Matches, claim the bundle and confirm pickup and handoff in Deliveries. Admins can release reservations before pickup.',
-    'Use the same browser to switch demo roles. The moon or sun button changes the theme across pages.'],
+    'Create an account with a verified email address, then choose Volunteer, Shelter or Collection Point during onboarding. Volunteers can access the current demo workspace after onboarding. Organization accounts wait for administrator approval.',
+    'Shelter and collection-point applicants should enter their actual service region, address and map coordinates. An administrator reviews pending applications before activation.',
+    'Inventory, shelter needs, matches and deliveries are currently preview workflows using sample browser data. They will be connected to the live API in subsequent implementation steps.'],
 }
 export default function Information(){
   const [title,...paragraphs]=info[path as keyof typeof info] ?? ['Page not found','Check the address or return home.']
@@ -21,13 +21,12 @@ export default function Information(){
     <title>{title+' | COLDFRONT'}</title>
     <a href={routes.home}>← COLDFRONT</a>
     <div className="panel my-8 grid gap-6 text-lg leading-relaxed">
-      <FrostGlass coverage={.12} /><h1 className="font-hero text-4xl">{title}</h1>
+      <FrostGlass coverage={.12}/><h1 className="font-hero text-4xl">{title}</h1>
       {paragraphs.map(p=><p key={p}>{p}</p>)}
     </div>
     <nav className="flex flex-wrap gap-5 underline">
-      <a href={user?routes.dashboard:routes.login}>{user?'Dashboard':'Sign in'}</a>
+      <a href={hasSession()?routes.dashboard:routes.login}>{hasSession()?'Dashboard':'Sign in'}</a>
       <a href={routes.home+anchors.faq}>FAQ</a><a href={routes.privacy}>Privacy policy</a><a href={routes.terms}>Terms</a>
     </nav>
   </main>
 }
-
