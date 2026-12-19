@@ -60,6 +60,29 @@ function isValidLocation(location: Location | undefined): location is Location {
     Math.abs(location.lat) <= 90 && Math.abs(location.lng) <= 180);
 }
 
+export function allocateCandidates(candidates: BundleMatch[]): BundleMatch[] {
+  const remainingByNeed = new Map<string, number>();
+  const assignedBundles = new Set<string>();
+  const ranked = [...candidates].sort((a, b) =>
+    priorityRank[a.priority] - priorityRank[b.priority] ||
+    a.distanceKm - b.distanceKm ||
+    (a.neededBy ?? "9999-12-31").localeCompare(b.neededBy ?? "9999-12-31") ||
+    a.bundleId.localeCompare(b.bundleId) ||
+    a.needId.localeCompare(b.needId)
+  );
+  const allocated: BundleMatch[] = [];
+  for (const candidate of ranked) {
+    if (assignedBundles.has(candidate.bundleId)) continue;
+    const remaining = remainingByNeed.get(candidate.needId) ?? candidate.remainingNeed;
+    if (!Number.isSafeInteger(candidate.quantity) || candidate.quantity <= 0 || candidate.quantity > remaining) continue;
+    assignedBundles.add(candidate.bundleId);
+    const remainingAfterAllocation = remaining - candidate.quantity;
+    remainingByNeed.set(candidate.needId, remainingAfterAllocation);
+    allocated.push({ ...candidate, remainingNeed: remainingAfterAllocation });
+  }
+  return allocated;
+}
+
 export async function findMatches({
   regionId, categories = ["BLANKET", "JACKET"], maxDistanceKm = 50,
 }: FindMatchesOptions): Promise<BundleMatch[]> {
@@ -109,9 +132,5 @@ export async function findMatches({
       });
     }
   }
-  return matches.sort((a, b) =>
-    priorityRank[a.priority] - priorityRank[b.priority] ||
-    a.distanceKm - b.distanceKm ||
-    (a.neededBy ?? "9999-12-31").localeCompare(b.neededBy ?? "9999-12-31")
-  );
+  return allocateCandidates(matches);
 }
