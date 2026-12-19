@@ -7,7 +7,7 @@ import {
   resendConfirmation, signOut, startPasswordReset,
 } from "../../modules/identity/application/authentication.js";
 import { currentProfile, requireActiveProfile, updateProfile } from "../../modules/users/application/user-profile.js";
-import { reviewOnboarding, submitOnboarding } from "../../modules/onboarding/application/submit-onboarding.js";
+import { listPendingOnboarding, reviewOnboarding, submitOnboarding } from "../../modules/onboarding/application/submit-onboarding.js";
 
 const corsHeaders: Record<string, string> = {
   "access-control-allow-origin": process.env.CORS_ALLOW_ORIGIN ?? "http://localhost:5173",
@@ -63,6 +63,10 @@ export async function handler(event: HttpApiEvent): Promise<HttpApiResponse> {
       const identity = requireAuth(event);
       if (!identity.email || identity.claims.email_verified !== "true") throw badRequest("Verify your email address before completing onboarding.");
       return response(201, { data: await submitOnboarding(identity.userId, identity.email, jsonBody(event)) }, requestId);
+    }
+    if (method === "GET" && path === "/v1/admin/onboarding") {
+      await requireActiveProfile(event, ["ADMIN"]);
+      return response(200, { data: await listPendingOnboarding() }, requestId);
     }
     const reviewMatch = path.match(/^\/v1\/admin\/onboarding\/([^/]+)$/);
     if (method === "PATCH" && reviewMatch) {

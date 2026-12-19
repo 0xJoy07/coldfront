@@ -10,6 +10,7 @@ export type UserProfile = {
   organizationId?: string; orgRolePk?: string; roleUserSk?: string;
   accountStatus: "ACTIVE" | "PENDING_REVIEW" | "DISABLED";
   onboardingStatus: "NOT_STARTED" | "PENDING_REVIEW" | "APPROVED" | "REJECTED";
+  onboardingStatusPk?: string; onboardingStatusSk?: string;
   serviceRegionId?: string; createdAt: string; updatedAt: string;
 };
 

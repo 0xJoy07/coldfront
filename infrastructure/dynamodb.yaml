@@ -20,6 +20,8 @@ Resources:
         - { AttributeName: userId, AttributeType: S }
         - { AttributeName: orgRolePk, AttributeType: S }
         - { AttributeName: roleUserSk, AttributeType: S }
+        - { AttributeName: onboardingStatusPk, AttributeType: S }
+        - { AttributeName: onboardingStatusSk, AttributeType: S }
       KeySchema:
         - { AttributeName: userId, KeyType: HASH }
       GlobalSecondaryIndexes:
@@ -27,6 +29,11 @@ Resources:
           KeySchema:
             - { AttributeName: orgRolePk, KeyType: HASH }
             - { AttributeName: roleUserSk, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        - IndexName: byOnboardingStatus
+          KeySchema:
+            - { AttributeName: onboardingStatusPk, KeyType: HASH }
+            - { AttributeName: onboardingStatusSk, KeyType: RANGE }
           Projection: { ProjectionType: ALL }
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true

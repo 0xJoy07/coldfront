@@ -47,6 +47,8 @@ export async function submitOnboarding(userId: string, email: string, input: Rec
     userId, email, displayName, ...(phone ? { phone } : {}), role: role as UserRole,
     accountStatus: role === "VOLUNTEER" ? "ACTIVE" : "PENDING_REVIEW",
     onboardingStatus: role === "VOLUNTEER" ? "APPROVED" : "PENDING_REVIEW",
+    onboardingStatusPk: role === "VOLUNTEER" ? "APPROVED" : "PENDING_REVIEW",
+    onboardingStatusSk: `${now}#${userId}`,
     ...(role === "VOLUNTEER" ? { serviceRegionId: regionId } : {}),
     createdAt: now, updatedAt: now,
   };
@@ -102,6 +104,23 @@ export async function submitOnboarding(userId: string, email: string, input: Rec
   return profile;
 }
 
+export async function listPendingOnboarding() {
+  const { QueryCommand } = await import("@aws-sdk/lib-dynamodb");
+  const result = await db.send(new QueryCommand({
+    TableName: tableName("users"),
+    IndexName: "byOnboardingStatus",
+    KeyConditionExpression: "onboardingStatusPk = :status",
+    ExpressionAttributeValues: { ":status": "PENDING_REVIEW" },
+  }));
+  return (result.Items ?? []).filter((item) =>
+    item.role === "SHELTER_MANAGER" || item.role === "COLLECTION_MANAGER"
+  ).map((item) => ({
+    userId: item.userId, email: item.email, displayName: item.displayName,
+    phone: item.phone, role: item.role, organizationId: item.organizationId,
+    onboardingStatus: item.onboardingStatus, createdAt: item.createdAt,
+  }));
+}
+
 export async function reviewOnboarding(
   adminUserId: string, targetUserId: string, decision: "APPROVED" | "REJECTED",
 ): Promise<{ userId: string; onboardingStatus: string; accountStatus: string }> {
@@ -121,10 +140,12 @@ export async function reviewOnboarding(
   await db.send(new TransactWriteCommand({ TransactItems: [
     { Update: {
       TableName: tableName("users"), Key: { userId: targetUserId },
-      UpdateExpression: "SET accountStatus = :accountStatus, onboardingStatus = :onboardingStatus, updatedAt = :updatedAt",
+      UpdateExpression: "SET accountStatus = :accountStatus, onboardingStatus = :onboardingStatus, onboardingStatusPk = :onboardingStatusPk, onboardingStatusSk = :onboardingStatusSk, updatedAt = :updatedAt",
       ExpressionAttributeValues: {
         ":accountStatus": approved ? "ACTIVE" : "DISABLED",
-        ":onboardingStatus": decision, ":updatedAt": now, ":pending": "PENDING_REVIEW",
+        ":onboardingStatus": decision, ":onboardingStatusPk": decision,
+        ":onboardingStatusSk": `${now}#${targetUserId}`,
+        ":updatedAt": now, ":pending": "PENDING_REVIEW",
       },
       ConditionExpression: "onboardingStatus = :pending",
     } },

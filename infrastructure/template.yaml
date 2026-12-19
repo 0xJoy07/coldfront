@@ -64,6 +64,14 @@ Resources:
         - DynamoDBCrudPolicy: { TableName: !Sub "blanket-run-inventory-bundles-${Environment}" }
         - DynamoDBCrudPolicy: { TableName: !Sub "blanket-run-claims-${Environment}" }
         - DynamoDBCrudPolicy: { TableName: !Sub "blanket-run-idempotency-${Environment}" }
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:TransactWriteItems
+              Resource:
+                - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/blanket-run-users-${Environment}"
+                - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/blanket-run-shelters-${Environment}"
+                - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/blanket-run-collection-points-${Environment}"
       Events:
         Health:
           Type: HttpApi

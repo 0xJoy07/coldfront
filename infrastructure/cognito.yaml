@@ -37,8 +37,6 @@ Resources:
           Mutable: true
       AdminCreateUserConfig:
         AllowAdminCreateUserOnly: false
-      UserPoolAddOns:
-        AdvancedSecurityMode: ENFORCED
       DeletionProtection: ACTIVE
 
   BlanketRunUserPoolClient:
