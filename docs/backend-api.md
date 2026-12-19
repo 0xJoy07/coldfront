@@ -64,6 +64,7 @@ The Lambda receives `COGNITO_REGION` and `COGNITO_APP_CLIENT_ID` from the SAM te
 | POST | `/v1/inventory` | Active COLLECTION_MANAGER | Create an available inventory bundle |
 | GET | `/v1/inventory` | Active COLLECTION_MANAGER | List owned bundles; optional collectionPointId filter |
 | GET | `/v1/inventory/{bundleId}` | Active COLLECTION_MANAGER | Read an owned bundle |
+| GET | `/v1/matches` | Active VOLUNTEER | Find available inventory bundles matching shelter needs in the volunteer service region |
 | POST | `/v1/shelters` | Active SHELTER_MANAGER | Register an additional shelter |
 | GET | `/v1/shelters` | Active SHELTER_MANAGER | List owned shelters |
 | POST | `/v1/shelters/needs` | Active SHELTER_MANAGER | Create a need for an owned active shelter |
@@ -203,6 +204,23 @@ Update with `PATCH /v1/shelters/needs/{needId}`. Include the latest `version` fr
 ```
 
 Only supplied mutable fields are changed. The version is incremented atomically; stale concurrent updates return HTTP 409 and must reload. Reducing requested quantity below already reserved, in-transit and delivered quantities preserves those commitments, sets remaining quantity to zero and marks the need `OVER_ALLOCATED`.
+
+### Volunteer matching
+
+Call `GET /v1/matches` with an active volunteer's Cognito ID token. The API derives the region from the volunteer's approved onboarding profile (`serviceRegionId`); clients cannot query arbitrary regions.
+
+Optional query parameters:
+- `category=BLANKET` or `category=JACKET`; omit it to search both. Both can be requested with `category=BLANKET,JACKET`.
+- `maxDistanceKm=50`; defaults to 50 km and accepts values from 0 through 500.
+
+Example:
+
+```http
+GET /v1/matches?category=BLANKET&maxDistanceKm=50
+Authorization: Bearer <VOLUNTEER_ID_TOKEN>
+```
+
+The response contains `regionId`, applied filters, a result count and ranked `matches`. Ranking prioritizes CRITICAL, HIGH, MEDIUM and LOW needs, then shorter distance, then earlier `neededBy`. Only AVAILABLE bundles and OPEN needs with sufficient remaining quantity are considered, and inactive shelters or invalid coordinates are excluded. This is a read-only candidate search: it does not reserve inventory or guarantee that a bundle remains available. A future claim transaction must re-check bundle and need state atomically.
 
 ### Ownership and database behavior
 
