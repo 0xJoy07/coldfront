@@ -257,7 +257,39 @@ It then executes one DynamoDB transaction:
 
 All four writes commit or none do. Concurrent attempts for the same bundle, or attempts that would exceed the same need's remaining quantity, cannot both succeed. A conflict returns HTTP 409; refresh matches and try again. The API never trusts a client-supplied volunteer ID, quantity, category or region.
 
-List the authenticated volunteer's claims with `GET /v1/claims`. The current implementation covers reservation creation and claim listing. Pickup, delivery and cancellation transitions are a separate lifecycle increment and are not exposed yet.
+List the authenticated volunteer's claims with `GET /v1/claims`. The claim lifecycle is exposed through three volunteer-only, idempotent POST actions. Each action requires an `Idempotency-Key` header (same format as claim creation), and the authenticated volunteer must own the claim.
+
+Confirm pickup:
+
+```http
+POST /v1/claims/{claimId}/pickup
+Authorization: Bearer <VOLUNTEER_ID_TOKEN>
+Idempotency-Key: pickup-<unique-client-key>
+```
+
+Pickup atomically changes the claim and bundle from `RESERVED` to `IN_TRANSIT`, subtracts the claim quantity from the need's `reservedQty`, adds it to `inTransitQty`, and increments the need version. `remainingQty` does not change because the quantity remains committed to that shelter.
+
+Confirm delivery:
+
+```http
+POST /v1/claims/{claimId}/delivery
+Authorization: Bearer <VOLUNTEER_ID_TOKEN>
+Idempotency-Key: delivery-<unique-client-key>
+```
+
+Delivery is accepted only from `IN_TRANSIT`. It changes the claim and bundle to `DELIVERED`, subtracts from `inTransitQty`, adds to `deliveredQty`, and increments the need version. The bundle remains unavailable.
+
+Cancel before pickup:
+
+```http
+POST /v1/claims/{claimId}/cancel
+Authorization: Bearer <VOLUNTEER_ID_TOKEN>
+Idempotency-Key: cancel-<unique-client-key>
+```
+
+Cancellation is accepted only from `RESERVED`. It marks the claim `CANCELLED`, returns the bundle to `AVAILABLE`, removes its active-claim pointers, subtracts from `reservedQty`, recalculates `remainingQty`, and increments the need version. If a shelter reduced its requested quantity while the reservation existed, the recalculation preserves other commitments and may leave the need `OVER_ALLOCATED`. A picked-up/in-transit bundle cannot be cancelled or automatically returned to inventory.
+
+All lifecycle actions update the bundle, need, claim and idempotency record in a single DynamoDB transaction. Conditions verify the claim owner, expected claim/bundle states, active claim pointer, need version and relevant counters. A failed condition returns HTTP 409 with no partial update. Repeating the same action with the same key and same claim returns the original response with `replayed: true`; use a new key for a new action.
 
 ### Ownership and database behavior
 
