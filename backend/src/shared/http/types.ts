@@ -8,6 +8,7 @@ export type HttpApiEvent = {
   headers?: Record<string, string | undefined>;
   body?: string | null;
   isBase64Encoded?: boolean;
+  pathParameters?: Record<string, string | undefined>;
   requestContext: {
     requestId?: string;
     http: { method: string; path: string };
@@ -26,6 +27,5 @@ export type AuthenticatedUser = {
   userId: string;
   username?: string;
   email?: string;
-  roles: string[];
   claims: JwtClaims;
 };

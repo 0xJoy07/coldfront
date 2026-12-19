@@ -1,6 +1,17 @@
-import { ApiError, notFound } from "../../shared/http/errors.js";
-import { requireAuth } from "../../shared/http/auth.js";
+import { ApiError, badRequest, notFound } from "../../shared/http/errors.js";
+import { bearerToken, requireAuth } from "../../shared/http/auth.js";
+import { parseJsonBody, objectBody } from "../../shared/http/validation.js";
 import type { HttpApiEvent, HttpApiResponse } from "../../shared/http/types.js";
+import {
+  completePasswordReset, confirmRegistration, login, registerAccount,
+  resendConfirmation, signOut, startPasswordReset,
+} from "../../modules/identity/application/authentication.js";
+import {
+  currentProfile, requireActiveProfile, updateProfile,
+} from "../../modules/users/application/user-profile.js";
+import {
+  reviewOnboarding, submitOnboarding,
+} from "../../modules/onboarding/application/submit-onboarding.js";
 
 const corsHeaders: Record<string, string> = {
   "access-control-allow-origin": process.env.CORS_ALLOW_ORIGIN ?? "http://localhost:5173",
@@ -25,32 +36,21 @@ function errorResponse(error: unknown, requestId?: string): HttpApiResponse {
   if (error instanceof ApiError) {
     return response(error.statusCode, {
       error: {
-        code: error.code,
-        message: error.message,
+        code: error.code, message: error.message,
         ...(error.details === undefined ? {} : { details: error.details }),
       },
     }, requestId);
   }
-
-  if (
-    error instanceof Error &&
-    "statusCode" in error &&
-    typeof error.statusCode === "number" &&
-    "code" in error &&
-    typeof error.code === "string"
-  ) {
-    return response(error.statusCode, {
-      error: { code: error.code, message: error.message },
-    }, requestId);
-  }
-
   console.error("Unhandled API error", {
-    requestId,
-    error: error instanceof Error ? error.message : "Unknown error",
+    requestId, error: error instanceof Error ? error.message : "Unknown error",
   });
   return response(500, {
     error: { code: "INTERNAL_SERVER_ERROR", message: "An unexpected error occurred." },
   }, requestId);
+}
+
+function jsonBody(event: HttpApiEvent) {
+  return parseJsonBody(event, objectBody);
 }
 
 export async function handler(event: HttpApiEvent): Promise<HttpApiResponse> {
@@ -67,15 +67,62 @@ export async function handler(event: HttpApiEvent): Promise<HttpApiResponse> {
       }, requestId);
     }
 
+    if (method === "POST" && path === "/v1/auth/register") {
+      return response(201, { data: await registerAccount(jsonBody(event)) }, requestId);
+    }
+    if (method === "POST" && path === "/v1/auth/confirm") {
+      return response(200, { data: await confirmRegistration(jsonBody(event)) }, requestId);
+    }
+    if (method === "POST" && path === "/v1/auth/resend-code") {
+      return response(200, { data: await resendConfirmation(jsonBody(event)) }, requestId);
+    }
+    if (method === "POST" && path === "/v1/auth/login") {
+      return response(200, { data: await login(jsonBody(event)) }, requestId);
+    }
+    if (method === "POST" && path === "/v1/auth/forgot-password") {
+      return response(200, { data: await startPasswordReset(jsonBody(event)) }, requestId);
+    }
+    if (method === "POST" && path === "/v1/auth/reset-password") {
+      return response(200, { data: await completePasswordReset(jsonBody(event)) }, requestId);
+    }
+    if (method === "POST" && path === "/v1/auth/logout") {
+      requireAuth(event);
+      return response(200, { data: await signOut(bearerToken(event)) }, requestId);
+    }
+
     if (method === "GET" && path === "/v1/me") {
-      const user = requireAuth(event);
+      const identity = requireAuth(event);
+      const profile = await currentProfile(event);
       return response(200, {
         data: {
-          userId: user.userId,
-          username: user.username,
-          email: user.email,
-          roles: user.roles,
+          identity: { userId: identity.userId, username: identity.username, email: identity.email },
+          profile: profile ?? null,
         },
+      }, requestId);
+    }
+
+    if (method === "PATCH" && path === "/v1/me") {
+      const identity = requireAuth(event);
+      return response(200, { data: await updateProfile(identity.userId, jsonBody(event)) }, requestId);
+    }
+
+    if (method === "POST" && path === "/v1/onboarding") {
+      const identity = requireAuth(event);
+      if (!identity.email) throw badRequest("The verified Cognito email claim is missing.");
+      return response(201, {
+        data: await submitOnboarding(identity.userId, identity.email, jsonBody(event)),
+      }, requestId);
+    }
+
+    const reviewMatch = path.match(/^\/v1\/admin\/onboarding\/([^/]+)$/);
+    if (method === "PATCH" && reviewMatch) {
+      const admin = await requireActiveProfile(event, ["ADMIN"]);
+      const body = jsonBody(event);
+      if (body.decision !== "APPROVED" && body.decision !== "REJECTED") {
+        throw badRequest("decision must be APPROVED or REJECTED.");
+      }
+      return response(200, {
+        data: await reviewOnboarding(admin.userId, decodeURIComponent(reviewMatch[1]), body.decision),
       }, requestId);
     }
 

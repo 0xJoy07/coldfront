@@ -22,5 +22,8 @@ export const forbidden = (message = "You do not have permission to perform this 
 export const notFound = (message = "The requested resource was not found.") =>
   new ApiError(404, "NOT_FOUND", message);
 
+export const conflict = (message: string) =>
+  new ApiError(409, "CONFLICT", message);
+
 export const methodNotAllowed = (message = "The HTTP method is not supported for this route.") =>
   new ApiError(405, "METHOD_NOT_ALLOWED", message);
