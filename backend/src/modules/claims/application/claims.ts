@@ -48,6 +48,7 @@ async function getReplay(key: string, hash: string): Promise<Claim | undefined> 
   const record = result.Item as IdempotencyRecord | undefined;
   if (!record) return undefined;
   if (record.requestHash !== hash) throw conflict("This Idempotency-Key was already used for a different claim request.");
+  if (record.expiresAt <= Math.floor(Date.now() / 1000)) throw conflict("This Idempotency-Key has expired. Generate a new key for a new claim attempt.");
   return JSON.parse(record.responseBody) as Claim;
 }
 
@@ -76,6 +77,9 @@ export async function createClaim(
   if (!bundle) throw notFound("Inventory bundle was not found.");
   if (!need) throw notFound("Shelter need was not found.");
   if (bundle.status !== "AVAILABLE") throw conflict("This inventory bundle is no longer available.");
+  if (!Number.isSafeInteger(bundle.quantity) || bundle.quantity <= 0 || !Number.isSafeInteger(need.remainingQty) || need.remainingQty < 0) {
+    throw conflict("The bundle or shelter demand contains an invalid quantity.");
+  }
   if (need.status !== "OPEN" || need.remainingQty <= 0) throw conflict("This shelter need is no longer open.");
   if (bundle.regionId !== serviceRegionId || need.regionId !== serviceRegionId || bundle.regionId !== need.regionId) {
     throw conflict("The bundle and shelter need must belong to your volunteer service region.");
