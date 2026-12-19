@@ -28,7 +28,7 @@ export async function requireActiveProfile(event: HttpApiEvent, roles?: readonly
   if (!profile) throw notFound("Complete onboarding to create your user profile.");
   if (profile.accountStatus !== "ACTIVE") {
     throw forbidden(profile.accountStatus === "PENDING_REVIEW"
-      ? "Your organization account is awaiting approval." : "Your account is disabled.");
+      ? "Your account is awaiting administrator approval." : "Your account is disabled.");
   }
   if (roles && !roles.includes(profile.role)) throw forbidden("Your account role cannot access this resource.");
   return profile;
