@@ -5,10 +5,11 @@ import { createClaim } from "../../src/modules/claims/application/claims.js";
 
 const runId = randomUUID();
 const regionId = "KOLKATA-CENTRAL";
-const bundleId = "test-bundle-" + runId;
 const needId = "test-need-" + runId;
+const sameBundleNeedId = "test-same-bundle-need-" + runId;
 const shelterId = "test-shelter-" + runId;
 const collectionPointId = "test-cp-" + runId;
+const bundleIds = ["test-bundle-a-" + runId, "test-bundle-b-" + runId, "test-bundle-c-" + runId];
 const claimIds: string[] = [];
 const idempotencyKeys: string[] = [];
 const bundleTable = tableName("inventory-bundles");
@@ -19,96 +20,128 @@ const idempotencyTable = tableName("idempotency");
 
 async function seedFixture() {
   const now = new Date().toISOString();
-  await Promise.all([
-    db.send(new PutCommand({
-      TableName: shelterTable,
-      Item: { shelterId, name: "Claim test shelter", regionId, status: "ACTIVE" },
-      ConditionExpression: "attribute_not_exists(shelterId)",
-    })),
-    db.send(new PutCommand({
+  await db.send(new PutCommand({
+    TableName: shelterTable,
+    Item: { shelterId, name: "Claim test shelter", regionId, status: "ACTIVE" },
+    ConditionExpression: "attribute_not_exists(shelterId)",
+  }));
+  for (const id of [needId, sameBundleNeedId]) {
+    await db.send(new PutCommand({
       TableName: needTable,
       Item: {
-        needId, shelterId, regionId, category: "BLANKET", requestedQty: 10,
+        needId: id, shelterId, regionId, category: "BLANKET", requestedQty: 10,
         reservedQty: 0, inTransitQty: 0, deliveredQty: 0, remainingQty: 10,
         priority: "CRITICAL", status: "OPEN", version: 1,
-        shelterNeedSk: "OPEN#BLANKET#" + needId,
+        shelterNeedSk: "OPEN#BLANKET#" + id,
         regionCategoryStatus: regionId + "#BLANKET#OPEN",
-        priorityNeedSk: "0#" + now + "#" + needId, createdAt: now, updatedAt: now,
+        priorityNeedSk: "0#" + now + "#" + id, createdAt: now, updatedAt: now,
       },
       ConditionExpression: "attribute_not_exists(needId)",
-    })),
-    db.send(new PutCommand({
+    }));
+  }
+  for (const [index, id] of bundleIds.entries()) {
+    await db.send(new PutCommand({
       TableName: bundleTable,
       Item: {
-        bundleId, collectionPointId, createdBy: "claim-service-integration-test",
-        category: "BLANKET", quantity: 4, condition: "GOOD", status: "AVAILABLE",
+        bundleId: id, collectionPointId, createdBy: "claim-service-integration-test",
+        category: "BLANKET", quantity: index === 2 ? 4 : 6, condition: "GOOD", status: "AVAILABLE",
         regionId, location: { lat: 22.5726, lng: 88.3639 },
         regionCategoryStatus: regionId + "#BLANKET#AVAILABLE",
-        createdBundleSk: now + "#" + bundleId, statusBundleSk: "AVAILABLE#" + bundleId,
+        createdBundleSk: now + "#" + id, statusBundleSk: "AVAILABLE#" + id,
         createdAt: now, updatedAt: now,
       },
       ConditionExpression: "attribute_not_exists(bundleId)",
-    })),
-  ]);
+    }));
+  }
+}
+
+function rememberRequest(volunteerId: string, key: string) {
+  idempotencyKeys.push(volunteerId + "#CREATE_CLAIM#" + key);
+}
+async function attempt(volunteerId: string, bundleId: string, needId: string, key: string) {
+  rememberRequest(volunteerId, key);
+  try {
+    const result = await createClaim(volunteerId, regionId, { bundleId, needId, idempotencyKey: key });
+    if (!result.replayed) claimIds.push(result.claim.claimId);
+    return { volunteerId, success: true, replayed: result.replayed, claimId: result.claim.claimId };
+  } catch (error) {
+    return { volunteerId, success: false, error: error instanceof Error ? error.message : "Unknown error" };
+  }
+}
+async function readNeed(id: string) {
+  const result = await db.send(new GetCommand({ TableName: needTable, Key: { needId: id } }));
+  return result.Item;
+}
+async function replayWinner(volunteerId: string, bundleId: string, targetNeedId: string, key: string, claimId: string) {
+  const result = await createClaim(volunteerId, regionId, { bundleId, needId: targetNeedId, idempotencyKey: key });
+  if (!result.replayed || result.claim.claimId !== claimId) throw new Error("Idempotency retry did not return the original claim.");
 }
 
 async function cleanup() {
-  const claimRows = await db.send(new GetCommand({ TableName: bundleTable, Key: { bundleId } }));
-  const activeClaimId = claimRows.Item?.activeClaimId as string | undefined;
+  const bundles = await Promise.all(bundleIds.map((bundleId) =>
+    db.send(new GetCommand({ TableName: bundleTable, Key: { bundleId } }))));
   await Promise.all([
-    db.send(new DeleteCommand({ TableName: bundleTable, Key: { bundleId } })),
+    ...bundleIds.map((bundleId) => db.send(new DeleteCommand({ TableName: bundleTable, Key: { bundleId } }))),
     db.send(new DeleteCommand({ TableName: needTable, Key: { needId } })),
+    db.send(new DeleteCommand({ TableName: needTable, Key: { needId: sameBundleNeedId } })),
     db.send(new DeleteCommand({ TableName: shelterTable, Key: { shelterId } })),
-    ...(activeClaimId ? [db.send(new DeleteCommand({ TableName: claimsTable, Key: { claimId: activeClaimId } }))] : []),
+    ...claimIds.map((claimId) => db.send(new DeleteCommand({ TableName: claimsTable, Key: { claimId } }))),
     ...idempotencyKeys.map((idempotencyKey) => db.send(new DeleteCommand({ TableName: idempotencyTable, Key: { idempotencyKey } }))),
   ]);
+  for (const bundle of bundles) {
+    const activeClaimId = bundle.Item?.activeClaimId as string | undefined;
+    if (activeClaimId && !claimIds.includes(activeClaimId)) {
+      await db.send(new DeleteCommand({ TableName: claimsTable, Key: { claimId: activeClaimId } }));
+    }
+  }
 }
 
 async function main() {
   try {
     await seedFixture();
-    const requests = [
-      { volunteerId: "test-volunteer-a-" + runId, idempotencyKey: "race-a-" + runId },
-      { volunteerId: "test-volunteer-b-" + runId, idempotencyKey: "race-b-" + runId },
-    ];
-    for (const request of requests) {
-      idempotencyKeys.push(request.volunteerId + "#CREATE_CLAIM#" + request.idempotencyKey);
-    }
-    const results = await Promise.all(requests.map(async (request) => {
-      try {
-        const result = await createClaim(request.volunteerId, regionId, {
-          bundleId, needId, idempotencyKey: request.idempotencyKey,
-        });
-        if (!result.replayed) claimIds.push(result.claim.claimId);
-        return { volunteerId: request.volunteerId, success: true, replayed: result.replayed, claimId: result.claim.claimId };
-      } catch (error) {
-        return { volunteerId: request.volunteerId, success: false, error: error instanceof Error ? error.message : "Unknown error" };
-      }
-    }));
 
-    const [bundle, need] = await Promise.all([
-      db.send(new GetCommand({ TableName: bundleTable, Key: { bundleId } })),
-      db.send(new GetCommand({ TableName: needTable, Key: { needId } })),
+    // Two different bundles compete for only ten pieces of demand. Only one six-piece reservation may commit.
+    const demandRace = await Promise.all([
+      attempt("test-volunteer-demand-a-" + runId, bundleIds[0], needId, "demand-race-a-" + runId),
+      attempt("test-volunteer-demand-b-" + runId, bundleIds[1], needId, "demand-race-b-" + runId),
     ]);
-    console.table(results);
-    console.log("Bundle status:", bundle.Item?.status);
-    console.log("Need counters:", {
-      reservedQty: need.Item?.reservedQty, remainingQty: need.Item?.remainingQty, version: need.Item?.version,
-    });
-    const winners = results.filter((result) => result.success);
-    if (winners.length !== 1 || bundle.Item?.status !== "RESERVED" ||
-        need.Item?.reservedQty !== 4 || need.Item?.remainingQty !== 6 || need.Item?.version !== 2) {
-      throw new Error("Concurrency invariant failed: exactly one volunteer must reserve the bundle and demand counters must update once.");
+    const demandWinners = demandRace.filter((result) => result.success);
+    const demand = await readNeed(needId);
+    const demandBundleStates = await Promise.all(bundleIds.slice(0, 2).map(async (id) =>
+      (await db.send(new GetCommand({ TableName: bundleTable, Key: { bundleId: id } }))).Item?.status));
+    console.table(demandRace);
+    if (demandWinners.length !== 1 || demand?.reservedQty !== 6 || demand?.remainingQty !== 4 ||
+        demand?.version !== 2 || demandBundleStates.filter((status) => status === "RESERVED").length !== 1) {
+      throw new Error("Demand concurrency invariant failed: two six-piece bundles must not reserve more than ten pieces of demand.");
     }
+    const demandWinnerIndex = demandRace.findIndex((result) => result.success);
+    const demandWinnerRequest = demandWinnerIndex === 0
+      ? { volunteerId: "test-volunteer-demand-a-" + runId, bundleId: bundleIds[0], key: "demand-race-a-" + runId }
+      : { volunteerId: "test-volunteer-demand-b-" + runId, bundleId: bundleIds[1], key: "demand-race-b-" + runId };
+    await replayWinner(demandWinnerRequest.volunteerId, demandWinnerRequest.bundleId, needId, demandWinnerRequest.key, demandWinners[0].claimId);
 
-    const winnerRequest = requests.find((request) => request.volunteerId === winners[0].volunteerId)!;
-    const replay = await createClaim(winnerRequest.volunteerId, regionId, {
-      bundleId, needId, idempotencyKey: winnerRequest.idempotencyKey,
-    });
-    if (!replay.replayed || replay.claim.claimId !== winners[0].claimId) {
-      throw new Error("Idempotency invariant failed: retry must return the original claim.");
+    // Two volunteers compete for the same bundle. Exactly one may reserve it.
+    const bundleRace = await Promise.all([
+      attempt("test-volunteer-bundle-a-" + runId, bundleIds[2], sameBundleNeedId, "bundle-race-a-" + runId),
+      attempt("test-volunteer-bundle-b-" + runId, bundleIds[2], sameBundleNeedId, "bundle-race-b-" + runId),
+    ]);
+    const bundleWinners = bundleRace.filter((result) => result.success);
+    const [sameBundle, sameBundleNeed] = await Promise.all([
+      db.send(new GetCommand({ TableName: bundleTable, Key: { bundleId: bundleIds[2] } })),
+      readNeed(sameBundleNeedId),
+    ]);
+    console.table(bundleRace);
+    if (bundleWinners.length !== 1 || sameBundle.Item?.status !== "RESERVED" ||
+        sameBundleNeed?.reservedQty !== 4 || sameBundleNeed?.remainingQty !== 6 || sameBundleNeed?.version !== 2) {
+      throw new Error("Bundle concurrency invariant failed: exactly one volunteer must reserve a bundle.");
     }
-    console.log("PASS: production claim service allowed one winner, updated demand once, and replayed an idempotent retry.");
+    const bundleWinnerIndex = bundleRace.findIndex((result) => result.success);
+    const bundleWinnerRequest = bundleWinnerIndex === 0
+      ? { volunteerId: "test-volunteer-bundle-a-" + runId, key: "bundle-race-a-" + runId }
+      : { volunteerId: "test-volunteer-bundle-b-" + runId, key: "bundle-race-b-" + runId };
+    await replayWinner(bundleWinnerRequest.volunteerId, bundleIds[2], sameBundleNeedId, bundleWinnerRequest.key, bundleWinners[0].claimId);
+
+    console.log("PASS: production claim service prevents aggregate demand over-allocation, duplicate bundle claims, and duplicate retry writes.");
   } finally {
     await cleanup();
     console.log("Cleaned up isolated claim-service integration records.");
