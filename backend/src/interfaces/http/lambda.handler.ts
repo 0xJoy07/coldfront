@@ -12,6 +12,7 @@ import { createCollectionPoint, listCollectionPoints } from "../../modules/colle
 import { createShelter, listShelters } from "../../modules/shelters/application/shelters.js";
 import { createInventoryBundle, getOwnedInventoryBundle, listInventoryBundles } from "../../modules/inventory/application/inventory.js";
 import { createShelterNeed, getOwnedShelterNeed, listShelterNeeds, updateShelterNeed } from "../../modules/shelter-needs/application/shelter-needs.js";
+import { findMatches, type ItemCategory } from "../../modules/matching/application/find-matches.js";
 
 const corsHeaders: Record<string, string> = {
   "access-control-allow-origin": process.env.CORS_ALLOW_ORIGIN ?? "http://localhost:5173",
@@ -35,6 +36,24 @@ function jsonBody(event: HttpApiEvent) { return parseJsonBody(event, objectBody)
 function queryValue(event: HttpApiEvent, name: string): string | undefined {
   const value = event.queryStringParameters?.[name];
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function matchingOptions(event: HttpApiEvent): { categories: ItemCategory[]; maxDistanceKm: number } {
+  const categoryValue = queryValue(event, "category");
+  const categories = categoryValue
+    ? categoryValue.split(",").map((value) => value.trim().toUpperCase())
+    : ["BLANKET", "JACKET"];
+  if (categories.length === 0 || categories.some((value) => value !== "BLANKET" && value !== "JACKET") ||
+      new Set(categories).size !== categories.length) {
+    throw badRequest("category must be BLANKET, JACKET, or a comma-separated combination of both.");
+  }
+
+  const distanceValue = queryValue(event, "maxDistanceKm");
+  const maxDistanceKm = distanceValue === undefined ? 50 : Number(distanceValue);
+  if (!Number.isFinite(maxDistanceKm) || maxDistanceKm < 0 || maxDistanceKm > 500) {
+    throw badRequest("maxDistanceKm must be a number between 0 and 500.");
+  }
+  return { categories: categories as ItemCategory[], maxDistanceKm };
 }
 
 export async function handler(event: HttpApiEvent): Promise<HttpApiResponse> {
@@ -86,6 +105,23 @@ export async function handler(event: HttpApiEvent): Promise<HttpApiResponse> {
       const admin = await requireActiveProfile(event, ["ADMIN"]); const body = jsonBody(event);
       if (body.decision !== "APPROVED" && body.decision !== "REJECTED") throw badRequest("decision must be APPROVED or REJECTED.");
       return response(200, { data: await reviewOnboarding(admin.userId, decodeURIComponent(reviewMatch[1]), body.decision) }, requestId);
+    }
+    if (method === "GET" && path === "/v1/matches") {
+      const volunteer = await requireActiveProfile(event, ["VOLUNTEER"]);
+      if (!volunteer.serviceRegionId) throw badRequest("Your volunteer profile does not have a service region. Contact support to correct your onboarding profile.");
+      const options = matchingOptions(event);
+      const matches = await findMatches({
+        regionId: volunteer.serviceRegionId,
+        categories: options.categories,
+        maxDistanceKm: options.maxDistanceKm,
+      });
+      return response(200, { data: {
+        regionId: volunteer.serviceRegionId,
+        categories: options.categories,
+        maxDistanceKm: options.maxDistanceKm,
+        count: matches.length,
+        matches,
+      } }, requestId);
     }
     if (method === "POST" && path === "/v1/collection-points") { const manager = await requireActiveProfile(event, ["COLLECTION_MANAGER"]); return response(201, { data: await createCollectionPoint(manager.userId, jsonBody(event)) }, requestId); }
     if (method === "GET" && path === "/v1/collection-points") { const manager = await requireActiveProfile(event, ["COLLECTION_MANAGER"]); return response(200, { data: await listCollectionPoints(manager.userId) }, requestId); }
