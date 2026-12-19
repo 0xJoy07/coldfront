@@ -82,7 +82,7 @@ export default function Dashboard(){
   if(!profile)return null
   if(profile.accountStatus==='PENDING_REVIEW')return <main className="grid min-h-svh place-items-center p-6">
     <div className="panel max-w-lg text-center"><Snowflake className="mx-auto mb-4 text-blue-700" size={32}/><h1 className="font-hero text-4xl">Application under review</h1>
-      <p className="mt-3 text-slate-700">Your {profile.role==='SHELTER_MANAGER'?'shelter':'collection point'} account is waiting for administrator approval. You can sign out and return later.</p>
+      <p className="mt-3 text-slate-700">Your {profile.role==='VOLUNTEER'?'volunteer':profile.role==='SHELTER_MANAGER'?'shelter':'collection point'} application is waiting for administrator approval. You can sign out and return later.</p>
       <button className="action mt-6" disabled={signingOut} onClick={handleSignOut}><LogOut size={16}/>Sign out</button>
     </div>
   </main>
