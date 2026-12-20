@@ -1,0 +1,4 @@
+{
+  "name": "coldfront",
+  "spa_fallback": "/index.html"
+}
