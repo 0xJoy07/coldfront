@@ -1,6 +1,7 @@
 import { ApiError } from "../../../../shared/http/errors.js";
 
 type CognitoResponse = Record<string, unknown>;
+const requestTimeoutMs = 5000;
 
 function requiredConfig() {
   const region = process.env.COGNITO_REGION ?? process.env.AWS_REGION ?? "ap-south-1";
@@ -15,14 +16,26 @@ export async function cognitoRequest<T extends CognitoResponse = CognitoResponse
   includeClientId = true,
 ): Promise<T> {
   const { endpoint, clientId } = requiredConfig();
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "content-type": "application/x-amz-json-1.1",
-      "x-amz-target": `AWSCognitoIdentityProviderService.${target}`,
-    },
-    body: JSON.stringify({ ...(includeClientId ? { ClientId: clientId } : {}), ...input }),
-  });
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-amz-json-1.1",
+        "x-amz-target": `AWSCognitoIdentityProviderService.${target}`,
+      },
+      body: JSON.stringify({ ...(includeClientId ? { ClientId: clientId } : {}), ...input }),
+      signal: AbortSignal.timeout(requestTimeoutMs),
+    });
+  } catch (error) {
+    const timedOut = error instanceof Error && error.name === "TimeoutError";
+    console.error("Cognito request unavailable", { operation: target, timedOut });
+    throw new ApiError(
+      503,
+      timedOut ? "AUTH_PROVIDER_TIMEOUT" : "AUTH_PROVIDER_UNAVAILABLE",
+      timedOut ? "Authentication provider timed out. Please try again." : "Authentication provider is temporarily unavailable.",
+    );
+  }
   const payload = await response.json().catch(() => ({})) as CognitoResponse;
   if (!response.ok) {
     const rawType = typeof payload.__type === "string" ? payload.__type : "";
@@ -40,7 +53,17 @@ export async function cognitoRequest<T extends CognitoResponse = CognitoResponse
       LimitExceededException: [429, "LIMIT_EXCEEDED", "The request limit was reached. Please try again later."],
       PasswordResetRequiredException: [403, "PASSWORD_RESET_REQUIRED", "Reset your password before signing in."],
     };
-    const [status, code, message] = messages[errorName] ?? [400, "AUTHENTICATION_FAILED", "The authentication request could not be completed."];
+    const isProviderFailure = response.status >= 500;
+    const providerRequestId = response.headers.get("x-amzn-requestid") ?? response.headers.get("x-amz-request-id");
+    if (isProviderFailure) {
+      console.error("Cognito provider returned a server error", {
+        operation: target, statusCode: response.status, providerRequestId,
+      });
+    }
+    const fallback: [number, string, string] = isProviderFailure
+      ? [503, "AUTH_PROVIDER_ERROR", "Authentication provider is temporarily unavailable."]
+      : [400, "AUTHENTICATION_FAILED", "The authentication request could not be completed."];
+    const [status, code, message] = messages[errorName] ?? fallback;
     throw new ApiError(status, code, message);
   }
   return payload as T;

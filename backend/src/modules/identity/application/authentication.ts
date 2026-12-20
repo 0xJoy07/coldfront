@@ -33,8 +33,12 @@ export async function registerAccount(input: Record<string, unknown>) {
     if (!/^\+[1-9]\d{7,14}$/.test(phone)) throw badRequest("Phone number must use international format, for example +919876543210.");
     attributes.push({ Name: "phone_number", Value: phone });
   }
-  const result = await cognitoRequest("SignUp", { Username: email, Password: password, UserAttributes: attributes });
-  return { userSub: result.UserSub, userConfirmed: result.UserConfirmed === true, delivery: result.CodeDeliveryDetails };
+  try {
+    await cognitoRequest("SignUp", { Username: email, Password: password, UserAttributes: attributes });
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.code !== "ACCOUNT_EXISTS") throw error;
+  }
+  return { submitted: true };
 }
 export async function confirmRegistration(input: Record<string, unknown>) {
   await cognitoRequest("ConfirmSignUp", { Username: emailValue(input.email), ConfirmationCode: requiredText(input.code, "code", 20) });

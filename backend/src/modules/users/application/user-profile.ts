@@ -35,6 +35,7 @@ export async function requireActiveProfile(event: HttpApiEvent, roles?: readonly
 }
 export async function updateProfile(userId: string, input: Record<string, unknown>): Promise<UserProfile> {
   const updates: string[] = [];
+  const removals: string[] = [];
   const names: Record<string, string> = {};
   const values: Record<string, unknown> = {
     ":updatedAt": new Date().toISOString(), ":disabled": "DISABLED",
@@ -47,17 +48,26 @@ export async function updateProfile(userId: string, input: Record<string, unknow
     updates.push("#displayName = :displayName");
   }
   if (input.phone !== undefined) {
-    if (typeof input.phone !== "string" || (input.phone && !/^\+[1-9]\d{7,14}$/.test(input.phone))) {
+    if (typeof input.phone !== "string") {
       throw badRequest("phone must use international format, for example +919876543210.");
     }
-    names["#phone"] = "phone"; values[":phone"] = input.phone || null;
-    updates.push("#phone = :phone");
+    const phone = input.phone.trim();
+    if (phone && !/^\+[1-9]\d{7,14}$/.test(phone)) {
+      throw badRequest("phone must use international format, for example +919876543210.");
+    }
+    names["#phone"] = "phone";
+    if (phone) {
+      values[":phone"] = phone;
+      updates.push("#phone = :phone");
+    } else {
+      removals.push("#phone");
+    }
   }
-  if (!updates.length) throw badRequest("Provide displayName or phone to update.");
+  if (!updates.length && !removals.length) throw badRequest("Provide displayName or phone to update.");
   names["#updatedAt"] = "updatedAt"; updates.push("#updatedAt = :updatedAt");
   const result = await db.send(new UpdateCommand({
     TableName: tableName("users"), Key: { userId },
-    UpdateExpression: `SET ${updates.join(", ")}`,
+    UpdateExpression: `SET ${updates.join(", ")}${removals.length ? ` REMOVE ${removals.join(", ")}` : ""}`,
     ExpressionAttributeNames: names, ExpressionAttributeValues: values,
     ConditionExpression: "attribute_exists(userId) AND accountStatus <> :disabled",
     ReturnValues: "ALL_NEW",

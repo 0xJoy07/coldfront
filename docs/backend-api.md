@@ -44,7 +44,7 @@ The Lambda receives `COGNITO_REGION` and `COGNITO_APP_CLIENT_ID` from the SAM te
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/v1/auth/register` | Create Cognito account and send verification code |
+| POST | `/v1/auth/register` | Submit sign-up request without disclosing whether an email already has an account |
 | POST | `/v1/auth/confirm` | Verify email using Cognito code |
 | POST | `/v1/auth/resend-code` | Resend email verification code |
 | POST | `/v1/auth/login` | Authenticate and return ID/access/refresh tokens |
@@ -148,7 +148,20 @@ npm run build
 
 ## Core application APIs
 
-All routes require a Cognito ID token and an ACTIVE DynamoDB profile with the role shown above. Organization managers must first complete onboarding and receive administrator approval. Onboarding creates the initial organization record; these APIs register additional locations under that manager.
+All routes require a Cognito ID token and an ACTIVE DynamoDB profile with the role shown above.
+
+## Pagination
+
+List endpoints accept `limit` (1–100, default 50) and `nextToken`. Responses keep the existing `data` array and also include `nextToken` only when another page is available:
+
+```json
+{
+  "data": [],
+  "nextToken": "opaque-cursor"
+}
+```
+
+Page cursors are scoped to the authenticated query and must not be reused across users or different filters. Organization managers must first complete onboarding and receive administrator approval. Onboarding creates the initial organization record; these APIs register additional locations under that manager.
 
 ### Collection points and inventory
 
@@ -384,6 +397,8 @@ An optional error.details may be present. API Gateway JWT rejection can happen b
 | 409 | State, idempotency or version conflict; refetch before retry |
 | 415 | Content-Type must be application/json |
 | 500 | Unexpected server error; report requestId |
+| 502 | Authentication provider returned an invalid upstream response |
+| 503 | Authentication provider timed out or is temporarily unavailable |
 
 ## Endpoint examples
 
@@ -402,22 +417,18 @@ POST /v1/auth/register — public:
 }
 ~~~
 
-Phone is optional E.164. Password minimum is 10 characters and must satisfy the Cognito policy (uppercase, lowercase, number, symbol). Response 201:
+Phone is optional E.164. Password minimum is 10 characters and must satisfy the Cognito policy (uppercase, lowercase, number, symbol). Response 201 is the same whether Cognito created the account or the email was already registered:
 
 ~~~json
 {
   "data": {
-    "userSub": "COGNITO_USER_SUB",
-    "userConfirmed": false,
-    "delivery": {
-      "Destination": "v***@example.com",
-      "DeliveryMedium": "EMAIL",
-      "AttributeName": "email"
-    }
+    "submitted": true
   },
   "requestId": "..."
 }
 ~~~
+
+The response intentionally omits Cognito user IDs and delivery details so public registration does not disclose account existence. If the address is eligible for sign-up, Cognito sends the verification code; otherwise use the sign-in or password-reset flow.
 
 POST /v1/auth/confirm:
 

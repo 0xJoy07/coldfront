@@ -3,6 +3,7 @@ import { GetCommand, PutCommand, QueryCommand, UpdateCommand, type QueryCommandI
 import { db, tableName } from "../../../infrastructure/persistence/dynamodb/client.js";
 import { ApiError, badRequest, conflict, notFound } from "../../../shared/http/errors.js";
 import { getOwnedShelter, listShelters } from "../../shelters/application/shelters.js";
+import { DEFAULT_PAGE_SIZE, type PageOptions } from "../../../shared/http/pagination.js";
 
 export type NeedPriority = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 export type NeedCategory = "BLANKET" | "JACKET";
@@ -22,9 +23,19 @@ function parsePriority(value: unknown): NeedPriority {
   if (value !== "LOW" && value !== "MEDIUM" && value !== "HIGH" && value !== "CRITICAL") throw badRequest("priority must be LOW, MEDIUM, HIGH or CRITICAL.");
   return value;
 }
-function parseNeededBy(value: unknown): string | undefined {
+export function parseNeededBy(value: unknown): string | undefined {
   if (value === undefined || value === null || value === "") return undefined;
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}(T.*Z)?$/.test(value) || !Number.isFinite(Date.parse(value))) throw badRequest("neededBy must be an ISO date or UTC timestamp.");
+  if (typeof value !== "string") throw badRequest("neededBy must be an ISO date or UTC timestamp.");
+  const dateParts = value.match(/^(\d{4})-(\d{2})-(\d{2})(?:T.*Z)?$/);
+  if (!dateParts || !Number.isFinite(Date.parse(value))) throw badRequest("neededBy must be an ISO date or UTC timestamp.");
+  const year = Number(dateParts[1]);
+  const month = Number(dateParts[2]);
+  const day = Number(dateParts[3]);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth[month - 1]) {
+    throw badRequest("neededBy must be a real calendar date.");
+  }
   return new Date(value.length === 10 ? value + "T23:59:59.999Z" : value).toISOString();
 }
 function derived(requested: number, committed: number) {
@@ -59,18 +70,37 @@ export async function createShelterNeed(managerId: string, input: Record<string,
   }
   return item;
 }
-export async function listShelterNeeds(managerId: string, shelterId?: string): Promise<ShelterNeed[]> {
-  const shelters = shelterId ? [await getOwnedShelter(managerId, shelterId)] : await listShelters(managerId);
-  const groups = await Promise.all(shelters.map(async (shelter) => {
-    const items: ShelterNeed[] = []; let cursor: QueryCommandInput["ExclusiveStartKey"];
-    do {
-      const result = await db.send(new QueryCommand({ TableName: tableName("shelter-needs"), IndexName: "byShelterAndStatus",
-        KeyConditionExpression: "shelterId = :shelterId", ExpressionAttributeValues: { ":shelterId": shelter.shelterId }, ExclusiveStartKey: cursor }));
-      items.push(...((result.Items ?? []) as ShelterNeed[])); cursor = result.LastEvaluatedKey;
-    } while (cursor);
-    return items;
+export async function listShelterNeeds(
+  managerId: string,
+  shelterId: string | undefined,
+  options: PageOptions,
+): Promise<{ items: ShelterNeed[]; nextToken?: string }> {
+  if (shelterId) {
+    const shelter = await getOwnedShelter(managerId, shelterId);
+    const { createPage, decodePageToken } = await import("../../../shared/http/pagination.js");
+    const scope = `shelter-needs:shelter:${shelter.shelterId}`;
+    const result = await db.send(new QueryCommand({
+      TableName: tableName("shelter-needs"), IndexName: "byShelterAndStatus",
+      KeyConditionExpression: "shelterId = :shelterId", ExpressionAttributeValues: { ":shelterId": shelter.shelterId },
+      Limit: options.limit,
+      ExclusiveStartKey: decodePageToken(options.nextToken, scope) as QueryCommandInput["ExclusiveStartKey"],
+    }));
+    return createPage((result.Items ?? []) as ShelterNeed[], result.LastEvaluatedKey, scope);
+  }
+
+  const sheltersPage = await listShelters(managerId, { limit: DEFAULT_PAGE_SIZE, nextToken: options.nextToken });
+  const groups = await Promise.all(sheltersPage.items.map(async (shelter) => {
+    const result = await db.send(new QueryCommand({
+      TableName: tableName("shelter-needs"), IndexName: "byShelterAndStatus",
+      KeyConditionExpression: "shelterId = :shelterId", ExpressionAttributeValues: { ":shelterId": shelter.shelterId },
+      Limit: options.limit,
+    }));
+    return (result.Items ?? []) as ShelterNeed[];
   }));
-  return groups.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return {
+    items: groups.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, options.limit),
+    nextToken: sheltersPage.nextToken,
+  };
 }
 export async function getOwnedShelterNeed(managerId: string, needId: string): Promise<ShelterNeed> {
   const result = await db.send(new GetCommand({ TableName: tableName("shelter-needs"), Key: { needId } }));

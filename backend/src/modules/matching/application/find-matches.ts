@@ -22,6 +22,9 @@ export type BundleMatch = {
 type FindMatchesOptions = { regionId: string; categories?: ItemCategory[]; maxDistanceKm?: number };
 
 const priorityRank: Record<NeedPriority, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
+export const MATCHING_MAX_BUNDLES = 200;
+export const MATCHING_MAX_NEEDS = 200;
+export const MATCHING_MAX_SHELTERS = 200;
 
 async function queryPartition<T>(
   logicalTable: "inventory-bundles" | "shelter-needs",
@@ -100,11 +103,13 @@ export async function findMatches({
   }));
 
   const bundles = partitions.flatMap((partition) => partition.bundles)
-    .filter((bundle) => bundle.status === "AVAILABLE");
+    .filter((bundle) => bundle.status === "AVAILABLE")
+    .slice(0, MATCHING_MAX_BUNDLES);
   const needs = partitions.flatMap((partition) => partition.needs)
-    .filter((need) => need.status === "OPEN" && need.remainingQty > 0);
+    .filter((need) => need.status === "OPEN" && need.remainingQty > 0)
+    .slice(0, MATCHING_MAX_NEEDS);
 
-  const shelterIds = [...new Set(needs.map((need) => need.shelterId))];
+  const shelterIds = [...new Set(needs.map((need) => need.shelterId))].slice(0, MATCHING_MAX_SHELTERS);
   const shelterEntries = await Promise.all(shelterIds.map(async (shelterId) => {
     const result = await db.send(new GetCommand({
       TableName: tableName("shelters"), Key: { shelterId },

@@ -56,7 +56,7 @@ For DynamoDB transaction integration tests, start DynamoDB Local from the reposi
 
 ~~~powershell
 cd D:\Projects\coldfront
-docker compose up -d dynamodb
+docker compose up -d dynamodb-local
 cd backend
 npm run dev:db:create
 npm run test:integration:claim-race

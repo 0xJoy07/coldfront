@@ -1,4 +1,4 @@
-import { allocateCandidates, type BundleMatch } from "../../src/modules/matching/application/find-matches.js";
+import { allocateCandidates, MATCHING_MAX_BUNDLES, MATCHING_MAX_NEEDS, MATCHING_MAX_SHELTERS, type BundleMatch } from "../../src/modules/matching/application/find-matches.js";
 
 function candidate(overrides: Partial<BundleMatch> & Pick<BundleMatch, "bundleId" | "needId" | "quantity" | "remainingNeed">): BundleMatch {
   return {
@@ -32,5 +32,9 @@ const independentNeeds = allocateCandidates([
   candidate({ bundleId: "bundle-d", needId: "need-d", quantity: 6, remainingNeed: 6 }),
 ]);
 assert(independentNeeds.length === 2, "Independent demand may receive separate bundles.");
+assert(MATCHING_MAX_BUNDLES > 0 && MATCHING_MAX_NEEDS > 0 && MATCHING_MAX_SHELTERS > 0,
+  "Matching work limits must remain positive.");
+assert(MATCHING_MAX_BUNDLES <= 200 && MATCHING_MAX_NEEDS <= 200 && MATCHING_MAX_SHELTERS <= 200,
+  "Matching work limits must protect a 15-second Lambda invocation.");
 
-console.log("Matching allocation tests passed: no aggregate over-allocation, no duplicate bundle assignment, priority preserved.");
+console.log("Matching allocation tests passed: no aggregate over-allocation, no duplicate bundle assignment, priority preserved, work limits bounded.");

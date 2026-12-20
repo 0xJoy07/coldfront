@@ -57,7 +57,7 @@ GSI \`byOrganizationRole\`: partition \`orgRolePk\`, sort \`roleUserSk\`. Suppor
 
 GSI \`byOnboardingStatus\`: partition \`onboardingStatusPk\`, sort \`onboardingStatusSk\`. Supports an efficient administrator queue for pending organization applications without scanning the Users table.
 
-Cognito handles credentials, email verification and JWT issuance; the \`Users\` table is authoritative for application roles and account status. The backend derives \`userId\` from the verified JWT \`sub\`. Public registration does not accept a role. Volunteers are activated immediately; shelter and collection-point profiles are stored as \`PENDING_REVIEW\` until an administrator approves them transactionally with the related organization record. Administrators are provisioned out-of-band only.
+Cognito handles credentials, email verification and JWT issuance; the \`Users\` table is authoritative for application roles and account status. The backend derives \`userId\` from the verified JWT \`sub\`. Public registration does not accept a role. Volunteer, shelter-manager and collection-manager profiles are stored as \`PENDING_REVIEW\` until an administrator approves them; organization records are activated in the same transaction. Administrators are provisioned out-of-band only.
 
 ### CollectionPoints
 

@@ -60,7 +60,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub "blanket-run-api-${Environment}"
-      CodeUri: ../backend/
+      CodeUri: ../backend/lambda/
       Handler: index.handler
       Tracing: Active
       LoggingConfig:
@@ -152,14 +152,6 @@ Resources:
             ApiId: !Ref BlanketRunHttpApi
             Path: /v1/{proxy+}
             Method: ANY
-
-    Metadata:
-      BuildMethod: esbuild
-      BuildProperties:
-        EntryPoints: [src/index.ts]
-        Target: es2022
-        Sourcemap: true
-        Minify: true
 
   BlanketRunApiAccessLogs:
     Type: AWS::Logs::LogGroup

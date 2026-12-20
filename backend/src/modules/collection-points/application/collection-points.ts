@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { GetCommand, PutCommand, QueryCommand, type QueryCommandInput } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../../infrastructure/persistence/dynamodb/client.js";
 import { badRequest, conflict, notFound } from "../../../shared/http/errors.js";
+import { createPage, decodePageToken, type Page, type PageOptions } from "../../../shared/http/pagination.js";
 
 type Address = { line1: string; line2?: string; city: string; state: string; postalCode: string };
 type Location = { lat: number; lng: number };
@@ -43,14 +44,12 @@ export async function createCollectionPoint(managerId: string, input: Record<str
   }
   return item;
 }
-export async function listCollectionPoints(managerId: string): Promise<CollectionPoint[]> {
-  const items: CollectionPoint[] = []; let cursor: QueryCommandInput["ExclusiveStartKey"];
-  do {
-    const result = await db.send(new QueryCommand({ TableName: tableName("collection-points"), IndexName: "byManager",
-      KeyConditionExpression: "managerId = :managerId", ExpressionAttributeValues: { ":managerId": managerId }, ExclusiveStartKey: cursor }));
-    items.push(...((result.Items ?? []) as CollectionPoint[])); cursor = result.LastEvaluatedKey;
-  } while (cursor);
-  return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+export async function listCollectionPoints(managerId: string, options: PageOptions): Promise<Page<CollectionPoint>> {
+  const scope = `collection-points:manager:${managerId}`;
+  const result = await db.send(new QueryCommand({ TableName: tableName("collection-points"), IndexName: "byManager",
+    KeyConditionExpression: "managerId = :managerId", ExpressionAttributeValues: { ":managerId": managerId },
+    Limit: options.limit, ExclusiveStartKey: decodePageToken(options.nextToken, scope) as QueryCommandInput["ExclusiveStartKey"] }));
+  return createPage((result.Items ?? []) as CollectionPoint[], result.LastEvaluatedKey, scope);
 }
 export async function getOwnedCollectionPoint(managerId: string, collectionPointId: string): Promise<CollectionPoint> {
   const result = await db.send(new GetCommand({ TableName: tableName("collection-points"), Key: { collectionPointId } }));

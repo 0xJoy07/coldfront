@@ -14,6 +14,7 @@ import { createInventoryBundle, getOwnedInventoryBundle, listInventoryBundles } 
 import { createShelterNeed, getOwnedShelterNeed, listShelterNeeds, updateShelterNeed } from "../../modules/shelter-needs/application/shelter-needs.js";
 import { findMatches, type ItemCategory } from "../../modules/matching/application/find-matches.js";
 import { cancelClaim, confirmDelivery, confirmPickup, createClaim, listVolunteerClaims } from "../../modules/claims/application/claims.js";
+import { parsePageOptions } from "../../shared/http/pagination.js";
 
 const corsHeaders: Record<string, string> = {
   "access-control-allow-origin": process.env.CORS_ALLOW_ORIGIN ?? "http://localhost:5173",
@@ -99,7 +100,8 @@ export async function handler(event: HttpApiEvent): Promise<HttpApiResponse> {
     }
     if (method === "GET" && path === "/v1/admin/onboarding") {
       await requireActiveProfile(event, ["ADMIN"]);
-      return response(200, { data: await listPendingOnboarding() }, requestId);
+      const page = await listPendingOnboarding(parsePageOptions(event.queryStringParameters));
+      return response(200, { data: page.items, nextToken: page.nextToken }, requestId);
     }
     const reviewMatch = path.match(/^\/v1\/admin\/onboarding\/([^/]+)$/);
     if (method === "PATCH" && reviewMatch) {
@@ -118,7 +120,8 @@ export async function handler(event: HttpApiEvent): Promise<HttpApiResponse> {
     }
     if (method === "GET" && path === "/v1/claims") {
       const volunteer = await requireActiveProfile(event, ["VOLUNTEER"]);
-      return response(200, { data: await listVolunteerClaims(volunteer.userId) }, requestId);
+      const page = await listVolunteerClaims(volunteer.userId, parsePageOptions(event.queryStringParameters));
+      return response(200, { data: page.items, nextToken: page.nextToken }, requestId);
     }
     const claimLifecycleMatch = path.match(/^\/v1\/claims\/([^/]+)\/(pickup|delivery|cancel)$/);
     if (method === "POST" && claimLifecycleMatch) {
@@ -151,15 +154,15 @@ export async function handler(event: HttpApiEvent): Promise<HttpApiResponse> {
       } }, requestId);
     }
     if (method === "POST" && path === "/v1/collection-points") { const manager = await requireActiveProfile(event, ["COLLECTION_MANAGER"]); return response(201, { data: await createCollectionPoint(manager.userId, jsonBody(event)) }, requestId); }
-    if (method === "GET" && path === "/v1/collection-points") { const manager = await requireActiveProfile(event, ["COLLECTION_MANAGER"]); return response(200, { data: await listCollectionPoints(manager.userId) }, requestId); }
+    if (method === "GET" && path === "/v1/collection-points") { const manager = await requireActiveProfile(event, ["COLLECTION_MANAGER"]); const page = await listCollectionPoints(manager.userId, parsePageOptions(event.queryStringParameters)); return response(200, { data: page.items, nextToken: page.nextToken }, requestId); }
     if (method === "POST" && path === "/v1/shelters") { const manager = await requireActiveProfile(event, ["SHELTER_MANAGER"]); return response(201, { data: await createShelter(manager.userId, jsonBody(event)) }, requestId); }
-    if (method === "GET" && path === "/v1/shelters") { const manager = await requireActiveProfile(event, ["SHELTER_MANAGER"]); return response(200, { data: await listShelters(manager.userId) }, requestId); }
+    if (method === "GET" && path === "/v1/shelters") { const manager = await requireActiveProfile(event, ["SHELTER_MANAGER"]); const page = await listShelters(manager.userId, parsePageOptions(event.queryStringParameters)); return response(200, { data: page.items, nextToken: page.nextToken }, requestId); }
     if (method === "POST" && path === "/v1/inventory") { const manager = await requireActiveProfile(event, ["COLLECTION_MANAGER"]); return response(201, { data: await createInventoryBundle(manager.userId, jsonBody(event)) }, requestId); }
-    if (method === "GET" && path === "/v1/inventory") { const manager = await requireActiveProfile(event, ["COLLECTION_MANAGER"]); return response(200, { data: await listInventoryBundles(manager.userId, queryValue(event, "collectionPointId")) }, requestId); }
+    if (method === "GET" && path === "/v1/inventory") { const manager = await requireActiveProfile(event, ["COLLECTION_MANAGER"]); const page = await listInventoryBundles(manager.userId, queryValue(event, "collectionPointId"), parsePageOptions(event.queryStringParameters)); return response(200, { data: page.items, nextToken: page.nextToken }, requestId); }
     const inventoryMatch = path.match(/^\/v1\/inventory\/([^/]+)$/);
     if (method === "GET" && inventoryMatch) { const manager = await requireActiveProfile(event, ["COLLECTION_MANAGER"]); return response(200, { data: await getOwnedInventoryBundle(manager.userId, decodeURIComponent(inventoryMatch[1])) }, requestId); }
     if (method === "POST" && path === "/v1/shelters/needs") { const manager = await requireActiveProfile(event, ["SHELTER_MANAGER"]); return response(201, { data: await createShelterNeed(manager.userId, jsonBody(event)) }, requestId); }
-    if (method === "GET" && path === "/v1/shelters/needs") { const manager = await requireActiveProfile(event, ["SHELTER_MANAGER"]); return response(200, { data: await listShelterNeeds(manager.userId, queryValue(event, "shelterId")) }, requestId); }
+    if (method === "GET" && path === "/v1/shelters/needs") { const manager = await requireActiveProfile(event, ["SHELTER_MANAGER"]); const page = await listShelterNeeds(manager.userId, queryValue(event, "shelterId"), parsePageOptions(event.queryStringParameters)); return response(200, { data: page.items, nextToken: page.nextToken }, requestId); }
     const needMatch = path.match(/^\/v1\/shelters\/needs\/([^/]+)$/);
     if (method === "GET" && needMatch) { const manager = await requireActiveProfile(event, ["SHELTER_MANAGER"]); return response(200, { data: await getOwnedShelterNeed(manager.userId, decodeURIComponent(needMatch[1])) }, requestId); }
     if (method === "PATCH" && needMatch) { const manager = await requireActiveProfile(event, ["SHELTER_MANAGER"]); return response(200, { data: await updateShelterNeed(manager.userId, decodeURIComponent(needMatch[1]), jsonBody(event)) }, requestId); }

@@ -46,7 +46,7 @@ async function request<T>(path:string,init:RequestInit={},authenticated=true):Pr
   }
 }
 export async function registerAccount(input:{email:string;password:string;displayName:string;phone?:string}){
-  return request<{userSub:string;userConfirmed:boolean;delivery?:unknown}>('/v1/auth/register',{method:'POST',body:JSON.stringify(input)},false);
+  return request<{submitted:boolean}>('/v1/auth/register',{method:'POST',body:JSON.stringify(input)},false);
 }
 export async function confirmAccount(email:string,code:string){
   return request<{confirmed:boolean}>('/v1/auth/confirm',{method:'POST',body:JSON.stringify({email,code})},false);

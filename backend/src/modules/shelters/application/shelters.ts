@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { GetCommand, PutCommand, QueryCommand, type QueryCommandInput } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../../infrastructure/persistence/dynamodb/client.js";
 import { badRequest, conflict, notFound } from "../../../shared/http/errors.js";
+import { createPage, decodePageToken, type Page, type PageOptions } from "../../../shared/http/pagination.js";
 
 type Address = { line1: string; line2?: string; city: string; state: string; postalCode: string };
 type Location = { lat: number; lng: number };
@@ -42,14 +43,12 @@ export async function createShelter(managerId: string, input: Record<string, unk
   }
   return item;
 }
-export async function listShelters(managerId: string): Promise<Shelter[]> {
-  const items: Shelter[] = []; let cursor: QueryCommandInput["ExclusiveStartKey"];
-  do {
-    const result = await db.send(new QueryCommand({ TableName: tableName("shelters"), IndexName: "byContactUser",
-      KeyConditionExpression: "contactUserId = :managerId", ExpressionAttributeValues: { ":managerId": managerId }, ExclusiveStartKey: cursor }));
-    items.push(...((result.Items ?? []) as Shelter[])); cursor = result.LastEvaluatedKey;
-  } while (cursor);
-  return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+export async function listShelters(managerId: string, options: PageOptions): Promise<Page<Shelter>> {
+  const scope = `shelters:manager:${managerId}`;
+  const result = await db.send(new QueryCommand({ TableName: tableName("shelters"), IndexName: "byContactUser",
+    KeyConditionExpression: "contactUserId = :managerId", ExpressionAttributeValues: { ":managerId": managerId },
+    Limit: options.limit, ExclusiveStartKey: decodePageToken(options.nextToken, scope) as QueryCommandInput["ExclusiveStartKey"] }));
+  return createPage((result.Items ?? []) as Shelter[], result.LastEvaluatedKey, scope);
 }
 export async function getOwnedShelter(managerId: string, shelterId: string): Promise<Shelter> {
   const result = await db.send(new GetCommand({ TableName: tableName("shelters"), Key: { shelterId } }));
