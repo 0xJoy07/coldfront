@@ -10,11 +10,11 @@ export default function Roles({ guide, setGuide }: { guide: string | null, setGu
   }, [guide])
   return <>
     <GuideButton onClick={() => setGuide('all')} />
-    <ul className="mt-[3svh] md:mt-[5svh] grid w-full max-w-3xl grid-cols-3 divide-x divide-slate-400/40 text-center">
+    <ul className="mt-[3svh] md:mt-[5svh] grid w-full max-w-3xl grid-cols-3 divide-x divide-white/20 text-center">
       {roles.map(({ Icon, title, action }) => <li key={title}>
-        <Icon className="mx-auto mb-2 text-[#496ac7]" strokeWidth={1.5} size={27}/>
-        <h2 className="text-sm font-semibold md:text-lg">{title}</h2>
-        <p className="text-xs text-slate-600 md:text-sm">{action}</p>
+        <Icon className="mx-auto mb-2 text-sky-300" strokeWidth={1.5} size={27}/>
+        <h2 className="text-sm font-semibold text-white md:text-lg">{title}</h2>
+        <p className="text-xs text-white/60 md:text-sm">{action}</p>
       </li>)}
     </ul>
     <dialog onClose={() => setGuide(null)} ref={dialog} aria-labelledby="guide" className="m-auto w-[90vw] max-w-md rounded-3xl bg-background p-7 text-foreground backdrop:bg-primary/30 backdrop:backdrop-blur-sm">

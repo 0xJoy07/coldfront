@@ -11,9 +11,20 @@ import { MotionConfig } from 'motion/react'
 import { routes, path } from './routes'
 import { hasSession } from './lib/auth'
 import Dashboard, {pages} from './pages/dashboard/Dashboard'
-import Theme from './components/ui/Theme'
 import Information from './pages/Information'
 import './theme.css'
+
+// Smooth-scroll all same-page anchor links instead of instant jumping
+document.addEventListener('click', (e) => {
+  const link = (e.target as Element).closest('a')
+  if (!link) return
+  const href = link.getAttribute('href')
+  if (!href || !href.startsWith('#')) return
+  const target = href === '#' ? document.body : document.getElementById(href.slice(1))
+  if (!target) return
+  e.preventDefault()
+  target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+})
 
 function Page(){
   if (path === routes.home) return <>
@@ -29,5 +40,5 @@ function Page(){
 }
 
 createRoot(document.getElementById('root')!).render(
-  <MotionConfig reducedMotion="user"><Page /><Theme /><Snow /></MotionConfig>
+  <MotionConfig reducedMotion="user"><Page /><Snow /></MotionConfig>
 )
