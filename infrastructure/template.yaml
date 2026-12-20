@@ -194,6 +194,12 @@ Resources:
             ApiId: !Ref BlanketRunHttpApi
             Path: /v1/{proxy+}
             Method: ANY
+        ApiRoutesOptions:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BlanketRunHttpApi
+            Path: /v1/{proxy+}
+            Method: OPTIONS
             Auth: { Authorizer: NONE }
 
 
