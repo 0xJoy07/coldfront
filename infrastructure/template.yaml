@@ -16,8 +16,8 @@ Parameters:
   AllowedOrigins:
     Type: CommaDelimitedList
     AllowedPattern: '^(https://[A-Za-z0-9.-]+|http://(localhost|127[.]0[.]0[.]1))(:[0-9]+)?$'
-    Default: http://localhost:5173
-    Description: Comma-separated frontend origins allowed by CORS.
+    Default: http://localhost:5173,https://coldfront.amplify.app
+    Description: Comma-separated frontend origins allowed by CORS (no trailing slashes).
 
   ApiConcurrency:
     Type: Number
@@ -91,7 +91,6 @@ Resources:
         SystemLogLevel: WARN
         LogGroup: !Ref BlanketRunLambdaLogs
       Policies:
-        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AWSXrayWriteOnlyAccess"
         - Statement:
             - Effect: Allow
               Action: [dynamodb:GetItem, dynamodb:PutItem]
@@ -195,48 +194,8 @@ Resources:
             ApiId: !Ref BlanketRunHttpApi
             Path: /v1/{proxy+}
             Method: ANY
+            Auth: { Authorizer: NONE }
 
-
-  ReservationExpiry:
-    Type: AWS::Serverless::Function
-    Properties:
-      CodeUri: ../backend/
-      Handler: expire-reservations.handler
-      Timeout: 60
-      LoggingConfig:
-        LogFormat: JSON
-        LogGroup: !Ref ExpiryLogs
-      EventInvokeConfig:
-        MaximumEventAgeInSeconds: 240
-        MaximumRetryAttempts: 1
-      Events:
-        Sweep:
-          Type: Schedule
-          Properties:
-            Schedule: rate(5 minutes)
-            RetryPolicy:
-              MaximumEventAgeInSeconds: 240
-              MaximumRetryAttempts: 2
-      Policies:
-        - Statement:
-            - Effect: Allow
-              Action: dynamodb:Query
-              Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/blanket-run-claims-${Environment}/index/byReservationDeadline"
-            - Effect: Allow
-              Action: [dynamodb:GetItem, dynamodb:UpdateItem]
-              Resource:
-                - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/blanket-run-claims-${Environment}"
-                - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/blanket-run-inventory-bundles-${Environment}"
-                - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/blanket-run-shelter-needs-${Environment}"
-            - Effect: Allow
-              Action: [dynamodb:GetItem, dynamodb:PutItem]
-              Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/blanket-run-idempotency-${Environment}"
-    Metadata:
-      BuildMethod: esbuild
-      BuildProperties:
-        EntryPoints: [src/modules/claims/application/expire-reservations.ts]
-        Target: es2022
-        Minify: true
 
   BlanketRunApiAccessLogs:
     Type: AWS::Logs::LogGroup
@@ -250,49 +209,7 @@ Resources:
       LogGroupName: !Sub "/aws/blanket-run/lambda/blanket-run-api-${Environment}"
       RetentionInDays: 30
 
-  ExpiryLogs:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub "/aws/blanket-run/lambda/expiry-${Environment}"
-      RetentionInDays: 30
 
-  AccessDeniedMetric:
-    Type: AWS::Logs::MetricFilter
-    Properties:
-      LogGroupName: !Ref BlanketRunApiAccessLogs
-      FilterPattern: '{ ($.status = 401) || ($.status = 403) }'
-      MetricTransformations:
-        - MetricNamespace: !Sub "Coldfront/${Environment}"
-          MetricName: AccessDenied
-          MetricValue: '1'
-          DefaultValue: 0
-
-  AccessDeniedAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      Namespace: !Sub "Coldfront/${Environment}"
-      MetricName: AccessDenied
-      Statistic: Sum
-      Period: 300
-      EvaluationPeriods: 1
-      Threshold: 20
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions: [!Ref BlanketRunAlertsTopic]
-
-  ExpiryFailureAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      Namespace: AWS/Lambda
-      MetricName: Errors
-      Dimensions: [{ Name: FunctionName, Value: !Ref ReservationExpiry }]
-      Statistic: Sum
-      Period: 300
-      EvaluationPeriods: 1
-      Threshold: 0
-      ComparisonOperator: GreaterThanThreshold
-      TreatMissingData: notBreaching
-      AlarmActions: [!Ref BlanketRunAlertsTopic]
 
   BlanketRunAlertsTopic:
     Type: AWS::SNS::Topic
@@ -395,21 +312,6 @@ Resources:
                 ],
                 "period": 300,
                 "stat": "Sum"
-              }
-            },
-            {
-              "type": "metric",
-              "width": 12,
-              "height": 6,
-              "properties": {
-                "title": "Access denials and reservation worker errors",
-                "region": "${AWS::Region}",
-                "metrics": [
-                  ["Coldfront/${Environment}", "AccessDenied"],
-                  ["AWS/Lambda", "Errors", "FunctionName", "${ReservationExpiry}"],
-                  ["AWS/Lambda", "Throttles", "FunctionName", "${ReservationExpiry}"]
-                ],
-                "period": 300, "stat": "Sum"
               }
             },
             {

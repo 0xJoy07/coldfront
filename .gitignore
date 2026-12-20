@@ -10,3 +10,9 @@ coverage/
 # AWS SAM build output and local deployment settings
 .aws-sam/
 /infrastructure/samconfig.toml
+/infrastructure/packaged-template.yaml
+/infrastructure/params.json
+/infrastructure/params-*.json
+/infrastructure/minimal-*.yaml
+/infrastructure/converted-template.yaml
+/infrastructure/deployed-template.json
