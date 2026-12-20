@@ -7,7 +7,7 @@ The first matching milestone is a read-only rules-based candidate finder.
 From `backend/`:
 
 ```powershell
-npm run db:test:matching
+npm run test:integration:matching
 ```
 
 Optional environment variables:

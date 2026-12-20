@@ -10,6 +10,7 @@ import { getProfile, requireActiveProfile, updateProfile } from "../../modules/u
 import { listPendingOnboarding, reviewOnboarding, submitOnboarding } from "../../modules/onboarding/application/submit-onboarding.js";
 import { findMatches, type ItemCategory } from "../../modules/matching/application/find-matches.js";
 import { cancelClaim, confirmDelivery, confirmPickup, createClaim, listVolunteerClaims } from "../../modules/claims/application/claims.js";
+import { parsePageOptions } from "../../shared/http/pagination.js";
 
 function matchingOptions(event: HttpApiEvent): { categories: ItemCategory[]; maxDistanceKm: number } {
   const categoryValue = queryValue(event, "category");
@@ -48,7 +49,15 @@ async function dispatch(event: HttpApiEvent): Promise<HttpApiResponse> {
     const route = routeFor(method, path);
     if (route) {
       const data = await route.execute(event);
-      return Array.isArray(data) ? listResponse(data, event, requestId) : response(route.status, { data }, requestId);
+      if (Array.isArray(data)) return listResponse(data, event, requestId);
+      if (data && typeof data === "object" && Array.isArray((data as { items?: unknown }).items)) {
+        const page = data as { items: unknown[]; nextToken?: string };
+        return response(route.status, {
+          data: page.items,
+          ...(page.nextToken ? { nextToken: page.nextToken } : {}),
+        }, requestId);
+      }
+      return response(route.status, { data }, requestId);
     }
     if (method === "POST" && path === "/v1/auth/logout") {
       requireAuth(event, "access");
@@ -73,7 +82,8 @@ async function dispatch(event: HttpApiEvent): Promise<HttpApiResponse> {
     }
     if (method === "GET" && path === "/v1/admin/onboarding") {
       await requireActiveProfile(event, "ADMIN");
-      return listResponse(await listPendingOnboarding(), event, requestId);
+      const page = await listPendingOnboarding(parsePageOptions(event.queryStringParameters));
+      return response(200, { data: page.items, nextToken: page.nextToken }, requestId);
     }
     const reviewMatch = path.match(/^\/v1\/admin\/onboarding\/([^/]+)$/);
     if (method === "PATCH" && reviewMatch) {
@@ -93,7 +103,8 @@ async function dispatch(event: HttpApiEvent): Promise<HttpApiResponse> {
     }
     if (method === "GET" && path === "/v1/claims") {
       const volunteer = await requireActiveProfile(event, "VOLUNTEER");
-      return listResponse(await listVolunteerClaims(volunteer.userId), event, requestId);
+      const page = await listVolunteerClaims(volunteer.userId, parsePageOptions(event.queryStringParameters));
+      return response(200, { data: page.items, nextToken: page.nextToken }, requestId);
     }
     const claimLifecycleMatch = path.match(/^\/v1\/claims\/([^/]+)\/(pickup|delivery|cancel)$/);
     if (method === "POST" && claimLifecycleMatch) {

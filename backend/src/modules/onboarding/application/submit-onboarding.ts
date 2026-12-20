@@ -1,8 +1,8 @@
-import { queryIndex } from "../../../infrastructure/persistence/dynamodb/query.js";
 import { randomUUID } from "node:crypto";
-import { GetCommand, TransactWriteCommand, type TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, QueryCommand, TransactWriteCommand, type QueryCommandInput, type TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../../infrastructure/persistence/dynamodb/client.js";
 import { ApiError, badRequest, conflict } from "../../../shared/http/errors.js";
+import { createPage, decodePageToken, type Page, type PageOptions } from "../../../shared/http/pagination.js";
 import type { UserRole, UserProfile } from "../../users/application/user-profile.js";
 
 import { addressValue, locationValue, text } from "../../../shared/location.js";
@@ -81,9 +81,17 @@ export async function submitOnboarding(userId: string, email: string, input: Rec
   return profile;
 }
 
-export async function listPendingOnboarding() {
-  const applications = await queryIndex<Record<string, unknown>>("byOnboardingStatus", ["PENDING_REVIEW"]);
-  return applications.filter((item) =>
+export async function listPendingOnboarding(options: PageOptions): Promise<Page<Record<string, unknown>>> {
+  const scope = "onboarding:pending";
+  const result = await db.send(new QueryCommand({
+    TableName: tableName("users"),
+    IndexName: "byOnboardingStatus",
+    KeyConditionExpression: "onboardingStatusPk = :status",
+    ExpressionAttributeValues: { ":status": "PENDING_REVIEW" },
+    Limit: options.limit,
+    ExclusiveStartKey: decodePageToken(options.nextToken, scope) as QueryCommandInput["ExclusiveStartKey"],
+  }));
+  const applications = (result.Items ?? []).filter((item) =>
     item.role === "VOLUNTEER" || item.role === "SHELTER_MANAGER" || item.role === "COLLECTION_MANAGER"
   ).map((item) => ({
     userId: item.userId, email: item.email, displayName: item.displayName,
@@ -91,6 +99,7 @@ export async function listPendingOnboarding() {
     serviceRegionId: item.serviceRegionId,
     onboardingStatus: item.onboardingStatus, createdAt: item.createdAt,
   }));
+  return createPage(applications, result.LastEvaluatedKey, scope);
 }
 
 export async function reviewOnboarding(
@@ -156,8 +165,9 @@ export async function reviewOnboarding(
   try {
     await db.send(new TransactWriteCommand({ TransactItems: transactItems }));
   } catch (error) {
-    if (error instanceof Error && error.name === "TransactionCanceledException") {
-      throw conflict("Review could not be saved. Reload the application and verify your permissions.");
+    const name = (error as { name?: string }).name;
+    if (name === "TransactionCanceledException" || name === "ConditionalCheckFailedException") {
+      throw conflict("This application was reviewed concurrently. Refresh the onboarding queue.");
     }
     throw error;
   }

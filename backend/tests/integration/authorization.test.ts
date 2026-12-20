@@ -3,11 +3,12 @@ import { randomUUID } from "node:crypto";
 import { DeleteCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../src/infrastructure/persistence/dynamodb/client.js";
 import { handler } from "../../src/interfaces/http/lambda.handler.js";
+import { updateProfile } from "../../src/modules/users/application/user-profile.js";
 import type { HttpApiEvent } from "../../src/shared/http/types.js";
 
 const suffix = randomUUID();
 const profiles = [
-  { userId: `security-manager-${suffix}`, role: "SHELTER_MANAGER", accountStatus: "ACTIVE", onboardingStatus: "APPROVED" },
+  { userId: `security-manager-${suffix}`, role: "SHELTER_MANAGER", accountStatus: "ACTIVE", onboardingStatus: "APPROVED", phone: "+919876543210" },
   { userId: `security-pending-${suffix}`, role: "VOLUNTEER", accountStatus: "PENDING_REVIEW", onboardingStatus: "PENDING_REVIEW" },
   { userId: `security-disabled-${suffix}`, role: "VOLUNTEER", accountStatus: "DISABLED", onboardingStatus: "APPROVED" },
   { userId: `security-volunteer-${suffix}`, role: "VOLUNTEER", accountStatus: "ACTIVE", onboardingStatus: "APPROVED" },
@@ -59,6 +60,11 @@ async function main() {
       if (response.statusCode !== test.expected) {
         throw new Error(`${test.label}: expected ${test.expected}, received ${response.statusCode}: ${response.body}`);
       }
+    }
+
+    const clearedPhone = await updateProfile(profiles[0].userId, { phone: "" });
+    if (Object.hasOwn(clearedPhone, "phone")) {
+      throw new Error("Clearing a phone number must remove the optional phone attribute, not store null.");
     }
 
     console.log("Authorization integration tests passed: role isolation, pending/disabled account denial and missing-profile denial.");

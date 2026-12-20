@@ -1,10 +1,9 @@
-import { queryIndex } from "../../../infrastructure/persistence/dynamodb/query.js";
 import { randomUUID } from "node:crypto";
-import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, PutCommand, QueryCommand, type QueryCommandInput } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../../infrastructure/persistence/dynamodb/client.js";
 import { conflict, notFound } from "../../../shared/http/errors.js";
-
 import { addressValue, locationValue, text, type Address, type Location } from "../../../shared/location.js";
+import { createPage, decodePageToken, type Page, type PageOptions } from "../../../shared/http/pagination.js";
 
 export type Shelter = {
   shelterId: string; name: string; contactUserId: string; address: Address; regionId: string; location: Location;
@@ -25,9 +24,12 @@ export async function createShelter(managerId: string, input: Record<string, unk
   }
   return item;
 }
-export async function listShelters(managerId: string): Promise<Shelter[]> {
-  const items = await queryIndex<Shelter>("byContactUser", [managerId]);
-  return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.shelterId.localeCompare(b.shelterId));
+export async function listShelters(managerId: string, options: PageOptions): Promise<Page<Shelter>> {
+  const scope = `shelters:manager:${managerId}`;
+  const result = await db.send(new QueryCommand({ TableName: tableName("shelters"), IndexName: "byContactUser",
+    KeyConditionExpression: "contactUserId = :managerId", ExpressionAttributeValues: { ":managerId": managerId },
+    Limit: options.limit, ExclusiveStartKey: decodePageToken(options.nextToken, scope) as QueryCommandInput["ExclusiveStartKey"] }));
+  return createPage((result.Items ?? []) as Shelter[], result.LastEvaluatedKey, scope);
 }
 export async function getOwnedShelter(managerId: string, shelterId: string): Promise<Shelter> {
   const result = await db.send(new GetCommand({ ConsistentRead: true, TableName: tableName("shelters"), Key: { shelterId } }));

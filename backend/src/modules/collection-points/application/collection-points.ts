@@ -1,10 +1,9 @@
-import { queryIndex } from "../../../infrastructure/persistence/dynamodb/query.js";
 import { randomUUID } from "node:crypto";
-import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, PutCommand, QueryCommand, type QueryCommandInput } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../../infrastructure/persistence/dynamodb/client.js";
 import { conflict, notFound } from "../../../shared/http/errors.js";
-
 import { addressValue, locationValue, text, type Address, type Location } from "../../../shared/location.js";
+import { createPage, decodePageToken, type Page, type PageOptions } from "../../../shared/http/pagination.js";
 
 export type CollectionPoint = {
   collectionPointId: string; name: string; address: Address; regionId: string; location: Location;
@@ -26,9 +25,12 @@ export async function createCollectionPoint(managerId: string, input: Record<str
   }
   return item;
 }
-export async function listCollectionPoints(managerId: string): Promise<CollectionPoint[]> {
-  const items = await queryIndex<CollectionPoint>("byManager", [managerId]);
-  return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.collectionPointId.localeCompare(b.collectionPointId));
+export async function listCollectionPoints(managerId: string, options: PageOptions): Promise<Page<CollectionPoint>> {
+  const scope = `collection-points:manager:${managerId}`;
+  const result = await db.send(new QueryCommand({ TableName: tableName("collection-points"), IndexName: "byManager",
+    KeyConditionExpression: "managerId = :managerId", ExpressionAttributeValues: { ":managerId": managerId },
+    Limit: options.limit, ExclusiveStartKey: decodePageToken(options.nextToken, scope) as QueryCommandInput["ExclusiveStartKey"] }));
+  return createPage((result.Items ?? []) as CollectionPoint[], result.LastEvaluatedKey, scope);
 }
 export async function getOwnedCollectionPoint(managerId: string, collectionPointId: string): Promise<CollectionPoint> {
   const result = await db.send(new GetCommand({ ConsistentRead: true, TableName: tableName("collection-points"), Key: { collectionPointId } }));

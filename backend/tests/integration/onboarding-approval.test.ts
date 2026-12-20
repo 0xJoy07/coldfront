@@ -12,6 +12,7 @@ const suffix = randomUUID();
 const adminId = "admin-" + suffix;
 const approvedId = `volunteer-approved-${suffix}`;
 const rejectedId = `volunteer-rejected-${suffix}`;
+const racedId = `volunteer-raced-${suffix}`;
 
 function event(method: string, path: string, userId: string): HttpApiEvent {
   return {
@@ -34,6 +35,9 @@ async function main() {
     const rejectedApplication = await submitOnboarding(rejectedId, "rejected-volunteer@example.test", {
       role: "VOLUNTEER", displayName: "Volunteer Rejection Test", regionId: "KOLKATA-NORTH",
     });
+    await submitOnboarding(racedId, "raced-volunteer@example.test", {
+      role: "VOLUNTEER", displayName: "Volunteer Concurrent Review Test", regionId: "KOLKATA-CENTRAL",
+    });
 
     for (const profile of [approvedApplication, rejectedApplication]) {
       if (profile.accountStatus !== "PENDING_REVIEW" ||
@@ -48,7 +52,8 @@ async function main() {
       }
     }
 
-    const queue = await listPendingOnboarding();
+    const queuePage = await listPendingOnboarding({ limit: 50 });
+    const queue = queuePage.items;
     const queuedIds = new Set(queue.map((application) => application.userId));
     if (!queuedIds.has(approvedId) || !queuedIds.has(rejectedId)) {
       throw new Error("Pending volunteer applications must appear in the administrator queue.");
@@ -67,9 +72,20 @@ async function main() {
       throw new Error("Admin rejection did not disable the volunteer.");
     }
 
-    console.log("Volunteer onboarding approval tests passed: pending by default, protected routes denied, admin queue includes volunteers, approval activates and rejection disables.");
+    const concurrentReviews = await Promise.allSettled([
+      reviewOnboarding("security-admin-a", racedId, "APPROVED"),
+      reviewOnboarding("security-admin-b", racedId, "REJECTED"),
+    ]);
+    const successfulReviews = concurrentReviews.filter((result) => result.status === "fulfilled");
+    const failedReview = concurrentReviews.find((result) => result.status === "rejected");
+    if (successfulReviews.length !== 1 || !failedReview || failedReview.status !== "rejected" ||
+        ![404, 409].includes((failedReview.reason as { statusCode?: number }).statusCode ?? 0)) {
+      throw new Error("Concurrent onboarding reviews must produce one decision and a deliberate 404/409 for the loser.");
+    }
+
+    console.log("Volunteer onboarding approval tests passed: pending by default, protected routes denied, approval/rejection and concurrent review are handled safely.");
   } finally {
-    await Promise.all([approvedId, rejectedId, adminId].map((userId) =>
+    await Promise.all([approvedId, rejectedId, racedId, adminId].map((userId) =>
       db.send(new DeleteCommand({ TableName: table, Key: { userId } }))
     ));
   }

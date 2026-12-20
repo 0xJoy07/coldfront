@@ -1,9 +1,9 @@
-import { queryIndex } from "../../../infrastructure/persistence/dynamodb/query.js";
 import { randomUUID } from "node:crypto";
-import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, PutCommand, QueryCommand, type QueryCommandInput } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../../infrastructure/persistence/dynamodb/client.js";
 import { ApiError, badRequest, conflict, notFound } from "../../../shared/http/errors.js";
 import { getOwnedCollectionPoint, listCollectionPoints } from "../../collection-points/application/collection-points.js";
+import { createPage, decodePageToken, type Page, type PageOptions } from "../../../shared/http/pagination.js";
 
 export type InventoryCategory = "BLANKET" | "JACKET";
 export type InventoryCondition = "NEW" | "GOOD" | "USABLE";
@@ -35,10 +35,36 @@ export async function createInventoryBundle(managerId: string, input: Record<str
   }
   return item;
 }
-export async function listInventoryBundles(managerId: string, collectionPointId?: string): Promise<InventoryBundle[]> {
-  const points = collectionPointId ? [await getOwnedCollectionPoint(managerId, collectionPointId)] : await listCollectionPoints(managerId);
-  const items = await queryIndex<InventoryBundle>("byCollectionPoint", points.map(p => p.collectionPointId));
-  return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.bundleId.localeCompare(b.bundleId));
+export async function listInventoryBundles(
+  managerId: string, collectionPointId: string | undefined, options: PageOptions,
+): Promise<Page<InventoryBundle>> {
+  if (collectionPointId) {
+    await getOwnedCollectionPoint(managerId, collectionPointId);
+    const scope = `inventory:point:${collectionPointId}`;
+    const result = await db.send(new QueryCommand({
+      TableName: tableName("inventory-bundles"), IndexName: "byCollectionPoint",
+      KeyConditionExpression: "collectionPointId = :collectionPointId",
+      ExpressionAttributeValues: { ":collectionPointId": collectionPointId },
+      Limit: options.limit, ScanIndexForward: false,
+      ExclusiveStartKey: decodePageToken(options.nextToken, scope) as QueryCommandInput["ExclusiveStartKey"],
+    }));
+    return createPage((result.Items ?? []) as InventoryBundle[], result.LastEvaluatedKey, scope);
+  }
+
+  const points = await listCollectionPoints(managerId, { limit: 100, nextToken: undefined });
+  const groups = await Promise.all(points.items.map(async (point) => {
+    const result = await db.send(new QueryCommand({
+      TableName: tableName("inventory-bundles"), IndexName: "byCollectionPoint",
+      KeyConditionExpression: "collectionPointId = :collectionPointId",
+      ExpressionAttributeValues: { ":collectionPointId": point.collectionPointId },
+      Limit: options.limit,
+    }));
+    return (result.Items ?? []) as InventoryBundle[];
+  }));
+  return {
+    items: groups.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, options.limit),
+    nextToken: points.nextToken,
+  };
 }
 export async function getOwnedInventoryBundle(managerId: string, bundleId: string): Promise<InventoryBundle> {
   const result = await db.send(new GetCommand({ ConsistentRead: true, TableName: tableName("inventory-bundles"), Key: { bundleId } }));

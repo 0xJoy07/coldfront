@@ -1,8 +1,8 @@
-import { queryIndex } from "../../../infrastructure/persistence/dynamodb/query.js";
 import { createHash, randomUUID } from "node:crypto";
-import { GetCommand, TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, QueryCommand, TransactWriteCommand, type QueryCommandInput } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../../infrastructure/persistence/dynamodb/client.js";
 import { badRequest, conflict, notFound } from "../../../shared/http/errors.js";
+import { createPage, decodePageToken, type Page, type PageOptions } from "../../../shared/http/pagination.js";
 
 type Bundle = {
   bundleId: string; collectionPointId: string; category: "BLANKET" | "JACKET";
@@ -170,9 +170,16 @@ export async function createClaim(
   }
 }
 
-export async function listVolunteerClaims(volunteerId: string): Promise<Claim[]> {
-  const claims = await queryIndex<Claim>("byVolunteer", [volunteerId]);
-  return claims.sort((a, b) => b.claimedAt.localeCompare(a.claimedAt) || a.claimId.localeCompare(b.claimId));
+export async function listVolunteerClaims(volunteerId: string, options: PageOptions): Promise<Page<Claim>> {
+  const scope = `claims:volunteer:${volunteerId}`;
+  const result = await db.send(new QueryCommand({
+    TableName: claimsTable(), IndexName: "byVolunteer",
+    KeyConditionExpression: "volunteerId = :volunteerId",
+    ExpressionAttributeValues: { ":volunteerId": volunteerId },
+    Limit: options.limit, ScanIndexForward: false,
+    ExclusiveStartKey: decodePageToken(options.nextToken, scope) as QueryCommandInput["ExclusiveStartKey"],
+  }));
+  return createPage((result.Items ?? []) as Claim[], result.LastEvaluatedKey, scope);
 }
 
 

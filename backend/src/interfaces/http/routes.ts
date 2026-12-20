@@ -1,6 +1,7 @@
 import { requireActiveProfile } from "../../modules/users/application/user-profile.js";
 import { jsonBody, resourceId, validateId } from "../../shared/http/validation.js";
 import type { HttpApiEvent } from "../../shared/http/types.js";
+import { parsePageOptions } from "../../shared/http/pagination.js";
 import {
   completePasswordReset, confirmRegistration, login, refreshSession, registerAccount,
   resendConfirmation, startPasswordReset,
@@ -28,17 +29,19 @@ const routes: Record<string, Route> = {
   "POST /v1/auth/refresh": post("refreshToken", refreshSession),
   "POST /v1/auth/forgot-password": post("email", startPasswordReset),
   "POST /v1/auth/reset-password": post("email code newPassword", completePasswordReset),
-  "GET /v1/collection-points": manager("COLLECTION_MANAGER", listCollectionPoints),
+  "GET /v1/collection-points": manager("COLLECTION_MANAGER", (user, e) =>
+    listCollectionPoints(user, parsePageOptions(e.queryStringParameters))),
   "POST /v1/collection-points": manager("COLLECTION_MANAGER", (user, e) =>
     createCollectionPoint(user, jsonBody(e, organization))),
   "GET /v1/inventory": manager("COLLECTION_MANAGER", (user, e) =>
-    listInventoryBundles(user, queryValue(e, "collectionPointId"))),
+    listInventoryBundles(user, queryValue(e, "collectionPointId"), parsePageOptions(e.queryStringParameters))),
   "POST /v1/inventory": manager("COLLECTION_MANAGER", (user, e) =>
     createInventoryBundle(user, jsonBody(e, "collectionPointId category condition quantity"))),
-  "GET /v1/shelters": manager("SHELTER_MANAGER", listShelters),
+  "GET /v1/shelters": manager("SHELTER_MANAGER", (user, e) =>
+    listShelters(user, parsePageOptions(e.queryStringParameters))),
   "POST /v1/shelters": manager("SHELTER_MANAGER", (user, e) => createShelter(user, jsonBody(e, organization))),
   "GET /v1/shelters/needs": manager("SHELTER_MANAGER", (user, e) =>
-    listShelterNeeds(user, queryValue(e, "shelterId"))),
+    listShelterNeeds(user, queryValue(e, "shelterId"), parsePageOptions(e.queryStringParameters))),
   "POST /v1/shelters/needs": manager("SHELTER_MANAGER", (user, e) =>
     createShelterNeed(user, jsonBody(e, "shelterId category priority requestedQty neededBy"))),
 };

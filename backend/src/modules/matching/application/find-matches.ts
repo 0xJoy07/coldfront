@@ -25,6 +25,9 @@ export type BundleMatch = {
 type FindMatchesOptions = { regionId: string; categories?: ItemCategory[]; maxDistanceKm?: number };
 
 const priorityRank: Record<NeedPriority, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
+export const MATCHING_MAX_BUNDLES = 200;
+export const MATCHING_MAX_NEEDS = 200;
+export const MATCHING_MAX_SHELTERS = 200;
 
 async function loadShelters(ids: string[], regionId: string) {
   const table = tableName("shelters");
@@ -106,13 +109,15 @@ export async function findMatches({
     queryIndex<ShelterNeed>("demand", selected.map(c => regionId + "#" + c + "#OPEN")),
   ]);
   const bundles = inventory.filter(b => b.status === "AVAILABLE" && isValidLocation(b.location) &&
-    Number.isSafeInteger(b.quantity) && b.quantity > 0);
+    Number.isSafeInteger(b.quantity) && b.quantity > 0).slice(0, MATCHING_MAX_BUNDLES);
   const minimum = new Map<ItemCategory, number>();
   for (const bundle of bundles) {
     minimum.set(bundle.category, Math.min(minimum.get(bundle.category) ?? Infinity, bundle.quantity));
   }
-  const eligible = demand.filter(n => n.status === "OPEN" && n.remainingQty >= (minimum.get(n.category) ?? Infinity));
-  const shelters = await loadShelters([...new Set(eligible.map(n => n.shelterId))], regionId);
+  const eligible = demand.filter(n => n.status === "OPEN" && n.remainingQty > 0 &&
+    n.remainingQty >= (minimum.get(n.category) ?? Infinity)).slice(0, MATCHING_MAX_NEEDS);
+  const shelterIds = [...new Set(eligible.map(n => n.shelterId))].slice(0, MATCHING_MAX_SHELTERS);
+  const shelters = await loadShelters(shelterIds, regionId);
   const distances = new Map<string, number>();
   const matches: BundleMatch[] = [];
   for (const bundle of bundles) {

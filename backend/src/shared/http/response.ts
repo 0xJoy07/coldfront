@@ -1,7 +1,7 @@
 import { ApiError, badRequest } from "./errors.js";
 import type { HttpApiEvent, HttpApiResponse } from "./types.js";
 
-type Envelope = { data: unknown; replayed?: boolean; total?: number; nextOffset?: number | null } | { error: { code: string; message: string; details?: unknown } };
+type Envelope = { data: unknown; replayed?: boolean; total?: number; nextOffset?: number | null; nextToken?: string } | { error: { code: string; message: string; details?: unknown } };
 
 const corsHeaders: Record<string, string> = {
   "x-content-type-options": "nosniff",
