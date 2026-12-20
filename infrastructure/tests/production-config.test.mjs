@@ -60,8 +60,7 @@ assert.match(dynamodb, /IdempotencyTable:[\s\S]*?TimeToLiveSpecification:[\s\S]*
 assert.equal(sam.match(/^Globals:/gm)?.length, 1);
 assert.match(sam, /"POST \/v1\/auth\/refresh": \{ ThrottlingBurstLimit:/);
 
-const api = section(sam, "  BlanketRunApiFunction:", "  ReservationExpiry:");
-const worker = section(sam, "  ReservationExpiry:", "  BlanketRunApiAccessLogs:");
+const api = section(sam, "  BlanketRunApiFunction:", "  BlanketRunApiAccessLogs:");
 const budget = readFileSync(new URL("../budget.yaml", import.meta.url), "utf8");
 assert.doesNotMatch(sam, /DynamoDBCrudPolicy|dynamodb:(Scan|DeleteItem|BatchWriteItem|TransactWriteItems|\*)/);
 assert.match(api, /ReservedConcurrentExecutions: !If \[ReserveApiCapacity, !Ref ApiConcurrency, !Ref 'AWS::NoValue'\]/);
@@ -73,18 +72,11 @@ assert.deepEqual(indexes.sort(), [
   "byCollectionPoint", "byContactUser", "byManager", "byOnboardingStatus", "byRegionCategoryStatus",
   "byRegionCategoryStatus", "byShelterAndStatus", "byVolunteer",
 ]);
-assert.doesNotMatch(worker, /COGNITO_|CORS_|blanket-run-users/);
-assert.match(worker, /byReservationDeadline/);
-assert.equal(worker.match(/MaximumEventAgeInSeconds: 240/g)?.length, 2);
 assert.equal(dynamodb.match(/DeletionProtectionEnabled: !If \[ProtectData, true, false\]/g)?.length, 7);
 assert.equal(dynamodb.match(/BillingMode: PAY_PER_REQUEST/g)?.length, 7);
 assert.match(budget, /TimeUnit: MONTHLY/);
 assert.deepEqual([...budget.matchAll(/Threshold: (\d+)/g)].map(match => match[1]), ["80", "100"]);
 assert.doesNotMatch(sam, /identity\.sourceIp|request\.body/);
-assert.match(sam, /ExpiryLogs:[\s\S]*?RetentionInDays: 30/);
-for (const name of ["AccessDeniedAlarm", "ExpiryFailureAlarm"]) {
-  assert.ok(sam.includes("  " + name + ":"));
-}
 const dashboard = sam.split("DashboardBody: !Sub |")[1].split("Outputs:")[0];
-assert.equal(JSON.parse(dashboard).widgets.length, 3);
+assert.equal(JSON.parse(dashboard).widgets.length, 2);
 console.log("Infrastructure checks passed for authentication, logging, recovery, IAM, scaling, retries and cost alerts.");

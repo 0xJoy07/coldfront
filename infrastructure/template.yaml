@@ -131,6 +131,7 @@ Resources:
                 - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/blanket-run-claims-${Environment}/index/byVolunteer"
                 - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/blanket-run-inventory-bundles-${Environment}/index/byRegionCategoryStatus"
                 - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/blanket-run-shelter-needs-${Environment}/index/byRegionCategoryStatus"
+        - arn:aws:iam::aws:policy/AWSXrayWriteOnlyAccess
       Events:
         Health:
           Type: HttpApi
