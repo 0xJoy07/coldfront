@@ -6,7 +6,7 @@ const requestTimeoutMs = 5000;
 function requiredConfig() {
   const region = process.env.COGNITO_REGION ?? process.env.AWS_REGION ?? "ap-south-1";
   const clientId = process.env.COGNITO_APP_CLIENT_ID;
-  if (!clientId) throw new ApiError(503, "AUTH_NOT_CONFIGURED", "Authentication is not configured on the server.");
+  if (!clientId || !/^[a-z0-9-]+$/.test(region)) throw new ApiError(503, "AUTH_NOT_CONFIGURED", "Authentication is not configured on the server.");
   return { endpoint: `https://cognito-idp.${region}.amazonaws.com/`, clientId };
 }
 
@@ -20,6 +20,7 @@ export async function cognitoRequest<T extends CognitoResponse = CognitoResponse
   try {
     response = await fetch(endpoint, {
       method: "POST",
+      redirect: "error",
       headers: {
         "content-type": "application/x-amz-json-1.1",
         "x-amz-target": `AWSCognitoIdentityProviderService.${target}`,
@@ -40,9 +41,12 @@ export async function cognitoRequest<T extends CognitoResponse = CognitoResponse
   if (!response.ok) {
     const rawType = typeof payload.__type === "string" ? payload.__type : "";
     const errorName = rawType.split("#").pop()?.split(":").pop() ?? "CognitoError";
+    if (errorName === "UserNotFoundException" && ["ForgotPassword", "ResendConfirmationCode"].includes(target)) return {} as T;
+    if (errorName === "RefreshTokenReuseException") throw new ApiError(401, "SESSION_EXPIRED", "Sign in again.");
+    if (response.status >= 500) throw new ApiError(503, "AUTH_UNAVAILABLE", "Sign-in service temporarily unavailable.");
     const messages: Record<string, [number, string, string]> = {
       UsernameExistsException: [409, "ACCOUNT_EXISTS", "An account with this email already exists."],
-      UserNotFoundException: [400, "INVALID_ACCOUNT", "The account details could not be verified."],
+      UserNotFoundException: [401, "INVALID_CREDENTIALS", "Email or password is incorrect."],
       NotAuthorizedException: [401, "INVALID_CREDENTIALS", "Email or password is incorrect."],
       UserNotConfirmedException: [403, "EMAIL_NOT_VERIFIED", "Verify your email address before signing in."],
       CodeMismatchException: [400, "INVALID_CODE", "The verification code is incorrect."],

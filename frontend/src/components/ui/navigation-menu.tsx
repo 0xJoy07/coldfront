@@ -4,7 +4,7 @@ import { ChevronDown, MenuIcon } from 'lucide-react'
 import { cva } from 'class-variance-authority'
 import type { ReactNode } from 'react'
 
-export const navStyle = cva('flex items-center gap-1 rounded-full px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-white/80 data-[state=open]:bg-white', {
+export const navStyle = cva('flex items-center gap-1 rounded-full px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-white/80 hover:text-slate-800 data-[state=open]:bg-white data-[state=open]:text-slate-800', {
   variants: { outlined: { true: 'frost-button max-sm:px-3' } },
 })
 

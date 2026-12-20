@@ -14,6 +14,10 @@ export function parseJsonBody<T>(event: HttpApiEvent, validator: BodyValidator<T
     throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Content-Type must be application/json.");
   }
 
+  const limit = 32 * 1024;
+  if (Buffer.byteLength(event.body, event.isBase64Encoded ? "base64" : "utf8") > limit) {
+    throw new ApiError(413, "PAYLOAD_TOO_LARGE", "JSON body exceeds 32 KiB.");
+  }
   let value: unknown;
   try {
     const rawBody = event.isBase64Encoded
@@ -49,4 +53,41 @@ export function requiredString(
     throw badRequest(`'${field}' must be a string between ${minLength} and ${maxLength} characters.`);
   }
   return value.trim();
+}
+
+const numericFields = new Set(["lat", "lng", "quantity", "requestedQty", "version"]);
+const nestedFields = new Map([["address", "line1 line2 city state postalCode"], ["location", "lat lng"]]);
+
+function checkFields(body: Record<string, unknown>, fields: string) {
+  const allowed = new Set(fields.split(" ").filter(Boolean));
+  for (const [key, value] of Object.entries(body)) {
+    if (!allowed.has(key)) throw badRequest("Unexpected request field.");
+    if (key === "neededBy" && value === null) continue;
+    const nested = nestedFields.get(key);
+    if (key.endsWith("Id") && key !== "regionId" && typeof value === "string") validateId(value);
+    if (nested) checkFields(objectBody(value), nested);
+    else if (numericFields.has(key) ? !Number.isFinite(value) : typeof value !== "string") {
+      throw badRequest("Invalid type for " + key + ".");
+    }
+  }
+}
+
+export function jsonBody(event: HttpApiEvent, fields: string) {
+  const body = parseJsonBody(event, objectBody);
+  checkFields(body, fields);
+  return body;
+}
+
+export function resourceId(raw: string) {
+  let id: string;
+  try { id = decodeURIComponent(raw); }
+  catch { throw badRequest("Invalid resource identifier."); }
+  return validateId(id);
+}
+
+export function validateId(id: string) {
+  if (!/^[a-zA-Z0-9_:.@-]{1,128}$/.test(id) || id === "." || id === "..") {
+    throw badRequest("Invalid resource identifier.");
+  }
+  return id;
 }

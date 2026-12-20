@@ -1,3 +1,4 @@
+import "./environment.js";
 import { PutCommand } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../src/infrastructure/persistence/dynamodb/client.js";
 
@@ -5,10 +6,10 @@ const now = new Date().toISOString();
 const regionId = "KOLKATA-CENTRAL";
 
 const records: Array<[string, Record<string, unknown>]> = [
-  ["users", { userId: "demo-volunteer-1", email: "volunteer1@example.test", displayName: "Demo Volunteer One", role: "VOLUNTEER", accountStatus: "ACTIVE", createdAt: now, updatedAt: now }],
-  ["users", { userId: "demo-volunteer-2", email: "volunteer2@example.test", displayName: "Demo Volunteer Two", role: "VOLUNTEER", accountStatus: "ACTIVE", createdAt: now, updatedAt: now }],
-  ["users", { userId: "demo-collection-manager", email: "collection@example.test", displayName: "Demo Collection Manager", role: "COLLECTION_MANAGER", accountStatus: "ACTIVE", createdAt: now, updatedAt: now }],
-  ["users", { userId: "demo-shelter-manager", email: "shelter@example.test", displayName: "Demo Shelter Manager", role: "SHELTER_MANAGER", accountStatus: "ACTIVE", createdAt: now, updatedAt: now }],
+  ["users", { userId: "demo-volunteer-1", email: "volunteer1@example.test", displayName: "Demo Volunteer One", role: "VOLUNTEER", accountStatus: "ACTIVE", onboardingStatus: "APPROVED", serviceRegionId: regionId, createdAt: now, updatedAt: now }],
+  ["users", { userId: "demo-volunteer-2", email: "volunteer2@example.test", displayName: "Demo Volunteer Two", role: "VOLUNTEER", accountStatus: "ACTIVE", onboardingStatus: "APPROVED", serviceRegionId: regionId, createdAt: now, updatedAt: now }],
+  ["users", { userId: "demo-collection-manager", email: "collection@example.test", displayName: "Demo Collection Manager", role: "COLLECTION_MANAGER", accountStatus: "ACTIVE", onboardingStatus: "APPROVED", serviceRegionId: regionId, createdAt: now, updatedAt: now }],
+  ["users", { userId: "demo-shelter-manager", email: "shelter@example.test", displayName: "Demo Shelter Manager", role: "SHELTER_MANAGER", accountStatus: "ACTIVE", onboardingStatus: "APPROVED", serviceRegionId: regionId, createdAt: now, updatedAt: now }],
   ["collection-points", {
     collectionPointId: "cp-demo-001", name: "Central Collection Point",
     address: { line1: "Demo Road", city: "Kolkata", state: "West Bengal", postalCode: "700001" },

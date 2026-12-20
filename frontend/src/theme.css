@@ -1,4 +1,5 @@
 body {min-height:100svh;background-attachment:fixed}
+html {scroll-behavior:smooth}
 .panel {
   background:linear-gradient(135deg,#fffdf8cb,#f5f8fa94);
   border:1px solid #ffffffc4;
@@ -18,19 +19,6 @@ body {min-height:100svh;background-attachment:fixed}
 }
 .action {display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 17px;border-radius:99px;background:#36586f;color:white;font-size:.875rem;font-weight:600}
 .action:hover {background:#294254}
-html.dark {color-scheme:dark;--color-foreground:#f7efe3;--color-background:#233340;--color-border:#345173}
-
-.dark .panel,.dark [class*="bg-white/"]:not(nav a),.dark .nav-panel {background:linear-gradient(135deg,#273949ed,#202d3bed);border-color:#90bdf336}
-.dark :is(.text-slate-600,.text-slate-700,.text-blue-900,.text-blue-800,.text-blue-700,.text-\[\#496ac7\]) {color:#c6d7df}
-.dark .frost-button {background:linear-gradient(150deg,#405767,#273a4a);color:white;box-shadow:inset 0 1px #b9e4ff52}
-.dark .frost-button span.bg-sky-200\/70,.dark .frost-button span.bg-sky-200\/60 {background:#37586c}
-.dark .nav-panel button:is(:hover,:focus),.dark nav a:hover {background:#315276}
-.dark footer {background:#182633;color:#d7eeff}
-.dark #tracking {background:#182839}
-.dark #donate {background:#192936}
-.dark .sticky.top-0 {--tw-gradient-from:#1b2c39;--tw-gradient-via:#1b2c39}
-.dark :is(.border-white,.border-blue-900\/20) {border-color:#9dbbd54d}
-.dark [class*="hover:bg-white"]:hover {background-color:#284669}
 .workspace ~ canvas {opacity:.35}
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
 ::view-transition-new(root){animation:thaw .55s ease-out}
@@ -44,21 +32,12 @@ html.dark {color-scheme:dark;--color-foreground:#f7efe3;--color-background:#2333
     radial-gradient(ellipse at 95% 12%,#9fbed6 0%,transparent 58%),
     linear-gradient(135deg,#cedfe8,#faf5e9 55%,#c2d4db);
 }
-html.dark {
-  --bar:#94c3cd;
-  --track:#8fb2c42e;
-  --sky:radial-gradient(ellipse at 0% 103%,#704d45 0%,transparent 48%),
-    radial-gradient(ellipse at 96% 5%,#254d56 0%,transparent 54%),
-    linear-gradient(145deg,#2c4056,#141e2c 65%,#182c37);
-}
 body,main.bg-radial {background:var(--sky) fixed}
 .workspace nav,.nightfall,#tracking {
   background:linear-gradient(122deg,#22384f,#35576a 65%,#50686c);
 }
-.dark .workspace nav,.dark .nightfall,.dark #tracking {
-  background:linear-gradient(125deg,#172335,#233d4a 67%,#39494d);
-}
 .workspace nav {border:1px solid #ddecf522}
+.workspace nav a:hover {background:transparent}
 .workspace .metric {padding:20px 16px; border-radius:16px}
 .metric small {opacity:.8}
 .metric svg:first-child {color:var(--bar)}
@@ -67,11 +46,6 @@ body,main.bg-radial {background:var(--sky) fixed}
 .frost-button {background:linear-gradient(140deg,#fffaf0aa,#d2e3edaa);color:#283f53;border-color:#7c98af70}
 #root > canvas {opacity:.56}
 #root .workspace ~ canvas {opacity:.19}
-.dark .art {filter:brightness(1.45) saturate(.68)}
-.dark main .sticky.top-0 {--tw-gradient-from:#223848;--tw-gradient-via:#223848}
-.dark main .sticky.top-0 .blur-3xl {opacity:.15}
-.dark .nav-panel {background:#233747}
-.workspace nav a:hover {background:transparent}
 @media(max-width:480px) {
   .workspace .metric {padding:14px 11px}
   .metric svg:last-child {display:none}
@@ -103,6 +77,4 @@ body,main.bg-radial {background:var(--sky) fixed}
 .ice-crystals:not([data-ready]) {
   box-shadow: inset 0 0 24px #cfe6ff88;
 }
-.dark .ice-crystals {opacity: .52}
 .metric .ice-crystals {opacity: .48}
-

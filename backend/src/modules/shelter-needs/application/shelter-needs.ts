@@ -3,7 +3,7 @@ import { GetCommand, PutCommand, QueryCommand, UpdateCommand, type QueryCommandI
 import { db, tableName } from "../../../infrastructure/persistence/dynamodb/client.js";
 import { ApiError, badRequest, conflict, notFound } from "../../../shared/http/errors.js";
 import { getOwnedShelter, listShelters } from "../../shelters/application/shelters.js";
-import { DEFAULT_PAGE_SIZE, type PageOptions } from "../../../shared/http/pagination.js";
+import { createPage, decodePageToken, DEFAULT_PAGE_SIZE, type PageOptions } from "../../../shared/http/pagination.js";
 
 export type NeedPriority = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 export type NeedCategory = "BLANKET" | "JACKET";
@@ -77,7 +77,6 @@ export async function listShelterNeeds(
 ): Promise<{ items: ShelterNeed[]; nextToken?: string }> {
   if (shelterId) {
     const shelter = await getOwnedShelter(managerId, shelterId);
-    const { createPage, decodePageToken } = await import("../../../shared/http/pagination.js");
     const scope = `shelter-needs:shelter:${shelter.shelterId}`;
     const result = await db.send(new QueryCommand({
       TableName: tableName("shelter-needs"), IndexName: "byShelterAndStatus",
@@ -103,7 +102,7 @@ export async function listShelterNeeds(
   };
 }
 export async function getOwnedShelterNeed(managerId: string, needId: string): Promise<ShelterNeed> {
-  const result = await db.send(new GetCommand({ TableName: tableName("shelter-needs"), Key: { needId } }));
+  const result = await db.send(new GetCommand({ ConsistentRead: true, TableName: tableName("shelter-needs"), Key: { needId } }));
   const need = result.Item as ShelterNeed | undefined;
   if (!need) throw notFound("Shelter need was not found.");
   await getOwnedShelter(managerId, need.shelterId);

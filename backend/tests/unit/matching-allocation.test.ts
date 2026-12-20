@@ -2,9 +2,9 @@ import { allocateCandidates, MATCHING_MAX_BUNDLES, MATCHING_MAX_NEEDS, MATCHING_
 
 function candidate(overrides: Partial<BundleMatch> & Pick<BundleMatch, "bundleId" | "needId" | "quantity" | "remainingNeed">): BundleMatch {
   return {
-    bundleId: overrides.bundleId, collectionPointId: "cp-1", needId: overrides.needId,
+    collectionPointId: "cp-1",
     shelterId: "shelter-" + overrides.needId, shelterName: "Test Shelter",
-    category: "BLANKET", quantity: overrides.quantity, remainingNeed: overrides.remainingNeed,
+    category: "BLANKET",
     priority: "MEDIUM", distanceKm: 5, ...overrides,
   };
 }
@@ -37,4 +37,11 @@ assert(MATCHING_MAX_BUNDLES > 0 && MATCHING_MAX_NEEDS > 0 && MATCHING_MAX_SHELTE
 assert(MATCHING_MAX_BUNDLES <= 200 && MATCHING_MAX_NEEDS <= 200 && MATCHING_MAX_SHELTERS <= 200,
   "Matching work limits must protect a 15-second Lambda invocation.");
 
-console.log("Matching allocation tests passed: no aggregate over-allocation, no duplicate bundle assignment, priority preserved, work limits bounded.");
+const valid = candidate({ bundleId: "valid", needId: "target", remainingNeed: 10, quantity: 2 });
+for (const invalid of [{ remainingNeed: NaN }, { distanceKm: -1 }, { quantity: 1.5 }]) {
+  assert(allocateCandidates([{ ...valid, ...invalid }]).length === 0, "Skip inconsistent candidates.");
+}
+const tied = [valid, { ...valid, bundleId: "another" }];
+assert(allocateCandidates(tied)[0].bundleId === allocateCandidates(tied.reverse())[0].bundleId, "Stable tie break.");
+
+console.log("Matching allocation tests passed: no aggregate over-allocation, no duplicate bundle assignment, priority preserved, stable ties and bounded work.");

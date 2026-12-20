@@ -1,4 +1,7 @@
-import { GetCommand, QueryCommand, type QueryCommandInput } from "@aws-sdk/lib-dynamodb";
+import { setTimeout as delay } from "node:timers/promises";
+import { ApiError } from "../../../shared/http/errors.js";
+import { queryIndex } from "../../../infrastructure/persistence/dynamodb/query.js";
+import { BatchGetCommand } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../../infrastructure/persistence/dynamodb/client.js";
 
 export type ItemCategory = "BLANKET" | "JACKET";
@@ -12,7 +15,7 @@ type ShelterNeed = {
   needId: string; shelterId: string; category: ItemCategory; remainingQty: number;
   priority: NeedPriority; neededBy?: string; status: string;
 };
-type Shelter = { shelterId: string; name: string; status: string; location: Location };
+type Shelter = { regionId: string; shelterId: string; name: string; status: string; location: Location };
 
 export type BundleMatch = {
   bundleId: string; collectionPointId: string; needId: string; shelterId: string;
@@ -26,25 +29,30 @@ export const MATCHING_MAX_BUNDLES = 200;
 export const MATCHING_MAX_NEEDS = 200;
 export const MATCHING_MAX_SHELTERS = 200;
 
-async function queryPartition<T>(
-  logicalTable: "inventory-bundles" | "shelter-needs",
-  partitionValue: string,
-): Promise<T[]> {
-  const items: T[] = [];
-  let exclusiveStartKey: QueryCommandInput["ExclusiveStartKey"];
-  do {
-    const result = await db.send(new QueryCommand({
-      TableName: tableName(logicalTable),
-      IndexName: "byRegionCategoryStatus",
-      KeyConditionExpression: "#partitionKey = :partitionValue",
-      ExpressionAttributeNames: { "#partitionKey": "regionCategoryStatus" },
-      ExpressionAttributeValues: { ":partitionValue": partitionValue },
-      ExclusiveStartKey: exclusiveStartKey,
-    }));
-    items.push(...((result.Items ?? []) as T[]));
-    exclusiveStartKey = result.LastEvaluatedKey;
-  } while (exclusiveStartKey);
-  return items;
+async function loadShelters(ids: string[], regionId: string) {
+  const table = tableName("shelters");
+  const shelters = new Map<string, Shelter>();
+  for (let i = 0; i < ids.length; i += 100) {
+    let keys = ids.slice(i, i + 100).map(shelterId => ({ shelterId }));
+    for (let attempt = 0; keys.length; attempt++) {
+      if (attempt === 4) throw new ApiError(503, "MATCHING_BUSY", "Please retry matching shortly.");
+      if (attempt) await delay(25 * 2 ** attempt * Math.random());
+      const result = await db.send(new BatchGetCommand({
+        RequestItems: { [table]: {
+          Keys: keys, ConsistentRead: true,
+          ProjectionExpression: "shelterId, regionId, #name, #status, #location",
+          ExpressionAttributeNames: { "#name": "name", "#status": "status", "#location": "location" },
+        } },
+      }));
+      for (const item of (result.Responses?.[table] ?? []) as Shelter[]) {
+        if (item.regionId === regionId && item.status === "ACTIVE" && isValidLocation(item.location)) {
+          shelters.set(item.shelterId, item);
+        }
+      }
+      keys = (result.UnprocessedKeys?.[table]?.Keys ?? []) as typeof keys;
+    }
+  }
+  return shelters;
 }
 
 function haversineKm(from: Location, to: Location): number {
@@ -66,7 +74,8 @@ function isValidLocation(location: Location | undefined): location is Location {
 export function allocateCandidates(candidates: BundleMatch[]): BundleMatch[] {
   const remainingByNeed = new Map<string, number>();
   const assignedBundles = new Set<string>();
-  const ranked = [...candidates].sort((a, b) =>
+  const ranked = candidates.filter(c => Number.isSafeInteger(c.remainingNeed) && c.remainingNeed > 0 &&
+    Number.isFinite(c.distanceKm) && c.distanceKm >= 0 && Object.hasOwn(priorityRank, c.priority)).sort((a, b) =>
     priorityRank[a.priority] - priorityRank[b.priority] ||
     a.distanceKm - b.distanceKm ||
     (a.neededBy ?? "9999-12-31").localeCompare(b.neededBy ?? "9999-12-31") ||
@@ -94,40 +103,34 @@ export async function findMatches({
     throw new Error("maxDistanceKm must be a non-negative number.");
   }
 
-  const partitions = await Promise.all(categories.map(async (category) => {
-    const [bundles, needs] = await Promise.all([
-      queryPartition<InventoryBundle>("inventory-bundles", `${regionId}#${category}#AVAILABLE`),
-      queryPartition<ShelterNeed>("shelter-needs", `${regionId}#${category}#OPEN`),
-    ]);
-    return { bundles, needs };
-  }));
-
-  const bundles = partitions.flatMap((partition) => partition.bundles)
-    .filter((bundle) => bundle.status === "AVAILABLE")
-    .slice(0, MATCHING_MAX_BUNDLES);
-  const needs = partitions.flatMap((partition) => partition.needs)
-    .filter((need) => need.status === "OPEN" && need.remainingQty > 0)
-    .slice(0, MATCHING_MAX_NEEDS);
-
-  const shelterIds = [...new Set(needs.map((need) => need.shelterId))].slice(0, MATCHING_MAX_SHELTERS);
-  const shelterEntries = await Promise.all(shelterIds.map(async (shelterId) => {
-    const result = await db.send(new GetCommand({
-      TableName: tableName("shelters"), Key: { shelterId },
-    }));
-    return [shelterId, result.Item as Shelter | undefined] as const;
-  }));
-  const shelters = new Map(shelterEntries.filter((entry): entry is readonly [string, Shelter] =>
-    Boolean(entry[1] && entry[1].status === "ACTIVE" && isValidLocation(entry[1].location))
-  ));
-
+  const selected = [...new Set(categories)];
+  const [inventory, demand] = await Promise.all([
+    queryIndex<InventoryBundle>("available", selected.map(c => regionId + "#" + c + "#AVAILABLE")),
+    queryIndex<ShelterNeed>("demand", selected.map(c => regionId + "#" + c + "#OPEN")),
+  ]);
+  const bundles = inventory.filter(b => b.status === "AVAILABLE" && isValidLocation(b.location) &&
+    Number.isSafeInteger(b.quantity) && b.quantity > 0).slice(0, MATCHING_MAX_BUNDLES);
+  const minimum = new Map<ItemCategory, number>();
+  for (const bundle of bundles) {
+    minimum.set(bundle.category, Math.min(minimum.get(bundle.category) ?? Infinity, bundle.quantity));
+  }
+  const eligible = demand.filter(n => n.status === "OPEN" && n.remainingQty > 0 &&
+    n.remainingQty >= (minimum.get(n.category) ?? Infinity)).slice(0, MATCHING_MAX_NEEDS);
+  const shelterIds = [...new Set(eligible.map(n => n.shelterId))].slice(0, MATCHING_MAX_SHELTERS);
+  const shelters = await loadShelters(shelterIds, regionId);
+  const distances = new Map<string, number>();
   const matches: BundleMatch[] = [];
   for (const bundle of bundles) {
-    if (!isValidLocation(bundle.location) || bundle.quantity <= 0) continue;
-    for (const need of needs) {
+    for (const need of eligible) {
       if (bundle.category !== need.category || bundle.quantity > need.remainingQty) continue;
       const shelter = shelters.get(need.shelterId);
       if (!shelter) continue;
-      const distanceKm = haversineKm(bundle.location, shelter.location);
+      const key = bundle.location.lat + "," + bundle.location.lng + ":" + need.shelterId;
+      let distanceKm = distances.get(key);
+      if (distanceKm === undefined) {
+        distanceKm = haversineKm(bundle.location, shelter.location);
+        if (distances.size < 4096) distances.set(key, distanceKm);
+      }
       if (distanceKm > maxDistanceKm) continue;
       matches.push({
         bundleId: bundle.bundleId, collectionPointId: bundle.collectionPointId,

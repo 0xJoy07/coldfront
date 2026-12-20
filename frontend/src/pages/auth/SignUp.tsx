@@ -40,7 +40,9 @@ export default function SignUp(){
     event.preventDefault();setError('');setLoading(true)
     try{
       const code=String(new FormData(event.currentTarget).get('code'))
-      await confirmAccount(email,code);await login(email,password);setStage('onboarding')
+      await confirmAccount(email, code)
+      if (await login(email, password)) return location.replace(routes.login)
+      setStage('onboarding')
       setNotice('Email verified. Complete your account setup.')
     }catch(cause){setError(cause instanceof Error?cause.message:'Verification failed.')}
     finally{setLoading(false)}

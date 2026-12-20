@@ -57,4 +57,34 @@ assert.equal(pitrCount, 6, "All six durable business tables must have point-in-t
 assert.equal(encryptionCount, 6, "All six durable business tables must enable server-side encryption.");
 assert.match(dynamodb, /IdempotencyTable:[\s\S]*?TimeToLiveSpecification:[\s\S]*?Enabled:\s*true/);
 
-console.log("Production configuration security tests passed: Cognito route protection, explicit public routes, access logs, throttling, tracing, alarms, dashboard, Cognito controls and DynamoDB recovery/encryption.");
+assert.equal(sam.match(/^Globals:/gm)?.length, 1);
+assert.match(sam, /"POST \/v1\/auth\/refresh": \{ ThrottlingBurstLimit:/);
+
+const api = section(sam, "  BlanketRunApiFunction:", "  ReservationExpiry:");
+const worker = section(sam, "  ReservationExpiry:", "  BlanketRunApiAccessLogs:");
+const budget = readFileSync(new URL("../budget.yaml", import.meta.url), "utf8");
+assert.doesNotMatch(sam, /DynamoDBCrudPolicy|dynamodb:(Scan|DeleteItem|BatchWriteItem|TransactWriteItems|\*)/);
+assert.match(api, /ReservedConcurrentExecutions: !If \[ReserveApiCapacity, !Ref ApiConcurrency, !Ref 'AWS::NoValue'\]/);
+assert.match(api, /dynamodb:BatchGetItem/);
+assert.match(api, /dynamodb:ConditionCheckItem/);
+const query = section(api, "Action: [dynamodb:Query]", "      Events:");
+const indexes = [...query.matchAll(/\/index\/(\w+)"/g)].map(match => match[1]);
+assert.deepEqual(indexes.sort(), [
+  "byCollectionPoint", "byContactUser", "byManager", "byOnboardingStatus", "byRegionCategoryStatus",
+  "byRegionCategoryStatus", "byShelterAndStatus", "byVolunteer",
+]);
+assert.doesNotMatch(worker, /COGNITO_|CORS_|blanket-run-users/);
+assert.match(worker, /byReservationDeadline/);
+assert.equal(worker.match(/MaximumEventAgeInSeconds: 240/g)?.length, 2);
+assert.equal(dynamodb.match(/DeletionProtectionEnabled: !If \[ProtectData, true, false\]/g)?.length, 7);
+assert.equal(dynamodb.match(/BillingMode: PAY_PER_REQUEST/g)?.length, 7);
+assert.match(budget, /TimeUnit: MONTHLY/);
+assert.deepEqual([...budget.matchAll(/Threshold: (\d+)/g)].map(match => match[1]), ["80", "100"]);
+assert.doesNotMatch(sam, /identity\.sourceIp|request\.body/);
+assert.match(sam, /ExpiryLogs:[\s\S]*?RetentionInDays: 30/);
+for (const name of ["AccessDeniedAlarm", "ExpiryFailureAlarm"]) {
+  assert.ok(sam.includes("  " + name + ":"));
+}
+const dashboard = sam.split("DashboardBody: !Sub |")[1].split("Outputs:")[0];
+assert.equal(JSON.parse(dashboard).widgets.length, 3);
+console.log("Infrastructure checks passed for authentication, logging, recovery, IAM, scaling, retries and cost alerts.");

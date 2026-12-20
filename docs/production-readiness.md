@@ -4,7 +4,7 @@ The application is deployed to the dev environment in ap-south-1. Do not treat t
 
 ## Current deployment shape
 
-- API Gateway HTTP API -> one Node.js 22 Lambda.
+- API Gateway HTTP API routes requests to one Node.js 22 Lambda. A separate scheduled Lambda releases overdue reservations.
 - Cognito JWT authorizer; the authenticated Cognito sub is the user identity.
 - DynamoDB Users profile is authoritative for application role and account status.
 - Seven DynamoDB tables. Six durable business tables have point-in-time recovery and server-side encryption; Idempotency uses TTL.
@@ -209,3 +209,27 @@ Do not call production ready until:
 - Manual live security/integration test results are recorded.
 - IAM is least-privilege and production is isolated from dev.
 - A DynamoDB recovery exercise and operational alert test are complete.
+
+## Capacity and deployment safeguards
+
+- Leave ApiConcurrency at 0 to omit the reservation. A positive value reserves and caps concurrent API executions. Check the regional quota and capacity used by other functions first. Set a cap from measured peak requests per second and latency with headroom. Check throttles and p95 duration after every change.
+- The five-minute expiry job has a 60-second timeout. Event delivery allows two retries and the asynchronous Lambda invocation allows one. Both retry windows are 240 seconds. The next sweep rechecks overdue reservations.
+- Deploy infrastructure/budget.yaml separately, once per billing scope, with MonthlyLimitUSD and AlertEmail. It measures account-wide monthly costs, including other projects. The 80% and 100% notifications do not stop spending.
+- Use distinct stack names and Cognito identifiers for each environment. Set Environment to prod or production to protect all seven tables from deletion. Review the CloudFormation change set for replacements, IAM changes and origin settings. Do not proceed with unexpected table changes.
+- Deploy the database first and wait for all indexes to become active. Validate the API and worker in development. Check matching, authorization, duplicate claims and reservation expiry before promoting the same build. Keep automatic rollback enabled. If a regression appears after deployment, restore the previous application template and artifact while retaining compatible tables and indexes.
+- For a local matching baseline, run node --import tsx tests/performance/matching.ts from backend. The benchmark uses synthetic data and no network calls. For AWS capacity planning, separately measure API latency, throttles, Lambda concurrency and DynamoDB consumption in a dedicated development stack.
+
+## Incident response
+
+Subscribe the on-call address to the stack's AlertsTopicArn and confirm delivery in development. Start with 20 combined 401 and 403 responses per five minutes. Tune against normal traffic. Review gateway status, request ID, route and time before drawing conclusions about cause. Do not request passwords or tokens from users.
+
+For high API latency, compare Lambda duration and throttles with database throttling. Revert the last deployment if the timing matches a regression. For expiry failures, check the deadline index, worker permissions and outstanding reservations. Allow the next sweep to retry before intervening. Never delete claims to release stock.
+
+Use CloudWatch Logs Insights on the API Lambda log group for operational request counts. These include retries and do not measure unique deliveries.
+
+~~~text
+filter message.event = "api_request"
+| stats count(*) as requests, pct(message.durationMs, 95) as p95 by message.operation, message.status, bin(5m)
+~~~
+
+For confirmed deliveries and quantities, use the stored claim state. The expiry worker logs released and failed counts per completed sweep.

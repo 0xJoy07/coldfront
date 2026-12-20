@@ -1,30 +1,10 @@
-import "dotenv/config";
+import "./environment.js";
 import {
   DeleteTableCommand,
-  DynamoDBClient,
   waitUntilTableNotExists,
 } from "@aws-sdk/client-dynamodb";
+import { client, tableName } from "../../src/infrastructure/persistence/dynamodb/client.js";
 
-const endpoint = process.env.DYNAMODB_ENDPOINT ?? "http://127.0.0.1:8000";
-const parsedEndpoint = new URL(endpoint);
-const allowedHosts = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
-
-if (!allowedHosts.has(parsedEndpoint.hostname)) {
-  throw new Error(
-    `Refusing to delete tables at non-local DynamoDB endpoint: ${endpoint}`,
-  );
-}
-
-const client = new DynamoDBClient({
-  region: process.env.AWS_REGION ?? "ap-south-1",
-  endpoint,
-  credentials: {
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID ?? "local",
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY ?? "local",
-  },
-});
-
-const environment = process.env.ENVIRONMENT ?? "dev";
 const tableNames = [
   "users",
   "collection-points",
@@ -33,7 +13,7 @@ const tableNames = [
   "inventory-bundles",
   "claims",
   "idempotency",
-].map((name) => `blanket-run-${name}-${environment}`);
+].map(tableName);
 
 async function main() {
   console.warn("Deleting local Blanket Run DynamoDB tables...");

@@ -67,7 +67,7 @@ export async function listInventoryBundles(
   };
 }
 export async function getOwnedInventoryBundle(managerId: string, bundleId: string): Promise<InventoryBundle> {
-  const result = await db.send(new GetCommand({ TableName: tableName("inventory-bundles"), Key: { bundleId } }));
+  const result = await db.send(new GetCommand({ ConsistentRead: true, TableName: tableName("inventory-bundles"), Key: { bundleId } }));
   const bundle = result.Item as InventoryBundle | undefined;
   if (!bundle) throw notFound("Inventory bundle was not found.");
   await getOwnedCollectionPoint(managerId, bundle.collectionPointId);

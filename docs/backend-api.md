@@ -119,7 +119,7 @@ Copy `frontend/.env.example` to `frontend/.env` and set `VITE_API_BASE_URL` to t
 
 The frontend stores Cognito ID/access/refresh tokens in `sessionStorage`, refreshes an expired API session when possible, and clears tokens on sign-out. This is a pragmatic SPA MVP; protect the frontend against XSS with strict input handling, a restrictive Content Security Policy and no untrusted third-party scripts. A server-managed HttpOnly cookie session can be considered later if the threat model requires it.
 
-The dashboard now reads the real user profile. Its inventory/needs/matching operations are still explicitly demo-only and remain in browser storage until their API modules are implemented.
+By default, the dashboard uses the API. VITE_DEMO_MODE=true enables the browser-only operations demo. Authentication and profile changes still use the configured API.
 
 ## Local development
 
@@ -334,6 +334,10 @@ VITE_API_BASE_URL=https://im1n4d5y7d.execute-api.ap-south-1.amazonaws.com/dev
 
 Read the URL from the environment in one shared API client; do not hardcode it in page components. This URL is the dev environment, not production.
 
+## Request limits
+
+Send JSON objects with only the fields documented for each endpoint. The decoded body limit is 32 KiB (413). Use numbers for coordinates, quantities and versions. A null neededBy clears a due date. Resource identifiers allow 1–128 ASCII letters, digits, underscores, periods, colons, @ and hyphens, excluding standalone dot segments. Use HTTPS origins outside local development.
+
 ## Headers and authorization
 
 Public endpoints (no Authorization header): GET /health; POST /v1/auth/register; /confirm; /resend-code; /login; /refresh; /forgot-password; /reset-password.
@@ -356,7 +360,17 @@ Idempotency-Key: <unique-key>
 
 Key length is 8–128; allowed characters are letters, digits, dot, underscore, colon and hyphen. Reuse the same key only to retry the exact same request. Use a new key for a new action.
 
-Login response contains idToken, accessToken, refreshToken, expiresIn and tokenType. Refresh returns new ID/access tokens but no new refresh token, so retain the existing refresh token. Current SPA token storage is sessionStorage. MFA challenge handling is not implemented.
+Login response contains idToken, accessToken, refreshToken, expiresIn and tokenType. Replace the saved refresh token whenever refresh returns one. Retain the previous token only when no replacement is returned. The SPA uses sessionStorage and shares one refresh across simultaneous requests in the same tab.
+
+If login returns a SOFTWARE_TOKEN_MFA challenge, submit the returned session and username with the six-digit code to POST /v1/auth/login. Keep challenge data in memory. Only a successful token response completes sign-in.
+
+Deploy the refresh-aware frontend and backend before enabling rotation in the Cognito stack. The template allows 10 seconds for refresh retries. Verify client compatibility in development before rollout. GlobalSignOut revokes Cognito sessions but locally validated JWTs may remain usable until expiry.
+
+## List pagination
+
+Array responses for claims, collection points, inventory, shelters, needs and admin onboarding accept optional limit (1–100) and offset (default 0). For example, GET /v1/claims?limit=20&offset=0 returns data, total, nextOffset and requestId. Stop when nextOffset is null. Without limit the full list is returned as before. Pages reflect current data and can shift when records change. Pagination limits the response size, not the number of database reads.
+
+The X-Request-Id response header matches requestId in JSON responses. Include it when reporting errors.
 
 ## Response and error envelopes
 
@@ -550,7 +564,9 @@ Collection manager uses the same organization fields with role COLLECTION_MANAGE
 
 ### Admin review
 
-Requires active ADMIN profile; admin accounts are provisioned out-of-band.
+Requires an ACTIVE, APPROVED ADMIN profile provisioned out of band. Decisions require a Cognito sign-in within the last 15 minutes. On 403 REAUTH_REQUIRED, sign in again. Refreshing the token alone does not count. Send only decision. On 409, reload the application before retrying.
+
+The review transaction checks administrator authority, pending status, role and organization ownership. It records reviewedBy and reviewedAt on the application. These fields are omitted from the applicant's profile responses.
 
 GET /v1/admin/onboarding returns pending VOLUNTEER, SHELTER_MANAGER and COLLECTION_MANAGER applications:
 
@@ -759,6 +775,12 @@ Claim transitions atomically update claim, bundle, need and idempotency records.
 9. On 409, refetch and explain conflict. Do not blindly retry with a new key.
 10. Display demand counters separately; never edit them in the browser.
 
+## Reservation expiry
+
+New reservations include an ISO UTC reservedUntil timestamp two hours after creation. Pickup at or after that deadline returns 409. Every five minutes the scheduled worker queries byReservationDeadline and releases overdue reservations through the cancellation transaction. Automatic releases use CANCELLED with expiredAt. Inventory may remain reserved until the next successful run. Manual cancellations, legacy records without deadlines and in-transit deliveries are unaffected. A replay returns the original response, so refresh the claims list for current status.
+
+Deploy the Claims table index first and wait for ACTIVE before deploying the API and worker. For local verification use fresh tables. Existing local tables are not migrated by the create script.
+
 ## Manual and AI-agent testing plan
 
 Use dedicated test accounts. Never put real passwords, tokens or AWS credentials in source control or an AI prompt.
@@ -834,7 +856,6 @@ These exercise the handler and DynamoDB Local. They do not replace deployed Cogn
 ## Current integration limitations
 
 - The URL and Cognito identifiers above are development-only.
-- Not every dashboard workflow has been migrated from demo/localStorage to live APIs; inspect frontend API service code before assuming a page is wired.
-- Admin review APIs exist, but a dedicated admin review UI is not implemented yet.
-- Password reset endpoints exist; verify frontend screens before assuming the flow is wired.
-- MFA challenge handling is not implemented.
+- The API dashboard supports manager inventory and needs, volunteer matches and deliveries, and administrator review. Sample area and report pages are limited to demo mode.
+- The sign-in screen supports password recovery.
+- Authenticator sign-in supports enrolled users. Administrator MFA enrollment and enforcement are pending.

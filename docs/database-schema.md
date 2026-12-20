@@ -249,3 +249,18 @@ aws cloudformation deploy \\
 \`\`\`
 
 This template provisions real AWS resources; DynamoDB Local does not execute CloudFormation. For local development, create equivalent tables with a local table-creation script or NoSQL Workbench and connect the AWS SDK to \`http://localhost:8000\`. Do not point local tests at production tables.
+
+## Read behavior
+
+Manager lists and matching queries follow every index page, including empty pages with a continuation key. Each query group processes up to six distinct partition keys at once. The API still returns complete lists. Monitor response size before increasing regional inventory.
+
+Matching loads only shelters with potentially fillable needs, using strongly consistent batches of up to 100 keys. Three retries target unprocessed keys. Persistent throttling returns 503 instead of incomplete rankings. A request caches up to 4,096 pickup-coordinate and shelter distance pairs. No cache survives the request. Index results are advisory. The claim transaction checks availability and demand again.
+
+The sparse byReservationDeadline index uses status and reservedUntil. Only reservations with deadlines appear. The worker releases overdue stock transactionally. DynamoDB TTL applies to idempotency records only.
+
+## Recovery drill
+
+1. Choose a common recovery timestamp for the six durable tables. Restore to an isolated environment with a unique table prefix or suffix. Keep scheduled workers and external traffic disabled.
+2. Recreate the temporary idempotency table with TTL and verify encryption, recovery settings, index availability, streams and role permissions before use. Reconcile requests from the recovery window before accepting retries.
+3. Check ownership links, active claims and inventory assignments. Compare each need's remaining quantity with the requested quantity less reserved, in-transit and delivered units, floored at zero.
+4. Run the authorization, onboarding, matching, concurrency and lifecycle suites against isolated test fixtures. Record the recovery time and discrepancies. Do not switch production traffic during a drill.

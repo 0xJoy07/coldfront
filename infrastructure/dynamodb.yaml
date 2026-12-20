@@ -10,12 +10,16 @@ Parameters:
     AllowedPattern: '^[a-z0-9-]+$'
     Description: Environment suffix used in DynamoDB table names.
 
+Conditions:
+  ProtectData: !Or [!Equals [!Ref Environment, prod], !Equals [!Ref Environment, production]]
+
 Resources:
   UsersTable:
     Type: AWS::DynamoDB::Table
     Properties:
       TableName: !Sub 'blanket-run-users-${Environment}'
       BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: !If [ProtectData, true, false]
       AttributeDefinitions:
         - { AttributeName: userId, AttributeType: S }
         - { AttributeName: orgRolePk, AttributeType: S }
@@ -44,6 +48,7 @@ Resources:
     Properties:
       TableName: !Sub 'blanket-run-collection-points-${Environment}'
       BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: !If [ProtectData, true, false]
       AttributeDefinitions:
         - { AttributeName: collectionPointId, AttributeType: S }
         - { AttributeName: regionId, AttributeType: S }
@@ -71,6 +76,7 @@ Resources:
     Properties:
       TableName: !Sub 'blanket-run-shelters-${Environment}'
       BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: !If [ProtectData, true, false]
       AttributeDefinitions:
         - { AttributeName: shelterId, AttributeType: S }
         - { AttributeName: regionId, AttributeType: S }
@@ -98,6 +104,7 @@ Resources:
     Properties:
       TableName: !Sub 'blanket-run-shelter-needs-${Environment}'
       BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: !If [ProtectData, true, false]
       StreamSpecification: { StreamViewType: NEW_AND_OLD_IMAGES }
       AttributeDefinitions:
         - { AttributeName: needId, AttributeType: S }
@@ -127,6 +134,7 @@ Resources:
     Properties:
       TableName: !Sub 'blanket-run-inventory-bundles-${Environment}'
       BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: !If [ProtectData, true, false]
       StreamSpecification: { StreamViewType: NEW_AND_OLD_IMAGES }
       AttributeDefinitions:
         - { AttributeName: bundleId, AttributeType: S }
@@ -156,6 +164,7 @@ Resources:
     Properties:
       TableName: !Sub 'blanket-run-claims-${Environment}'
       BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: !If [ProtectData, true, false]
       StreamSpecification: { StreamViewType: NEW_AND_OLD_IMAGES }
       AttributeDefinitions:
         - { AttributeName: claimId, AttributeType: S }
@@ -165,6 +174,8 @@ Resources:
         - { AttributeName: shelterClaimSk, AttributeType: S }
         - { AttributeName: bundleId, AttributeType: S }
         - { AttributeName: bundleClaimSk, AttributeType: S }
+        - { AttributeName: status, AttributeType: S }
+        - { AttributeName: reservedUntil, AttributeType: S }
       KeySchema:
         - { AttributeName: claimId, KeyType: HASH }
       GlobalSecondaryIndexes:
@@ -178,6 +189,11 @@ Resources:
             - { AttributeName: shelterId, KeyType: HASH }
             - { AttributeName: shelterClaimSk, KeyType: RANGE }
           Projection: { ProjectionType: ALL }
+        - IndexName: byReservationDeadline
+          KeySchema:
+            - { AttributeName: status, KeyType: HASH }
+            - { AttributeName: reservedUntil, KeyType: RANGE }
+          Projection: { ProjectionType: INCLUDE, NonKeyAttributes: [volunteerId] }
         - IndexName: byBundle
           KeySchema:
             - { AttributeName: bundleId, KeyType: HASH }
@@ -192,6 +208,7 @@ Resources:
     Properties:
       TableName: !Sub 'blanket-run-idempotency-${Environment}'
       BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: !If [ProtectData, true, false]
       AttributeDefinitions:
         - { AttributeName: idempotencyKey, AttributeType: S }
       KeySchema:

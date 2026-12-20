@@ -80,9 +80,9 @@ export default function Frost() {
         }
         const light = point.z + .32*y - .22*x + p.phase*.09
         const glint = Math.sin(phase*3) > .986 && p.size > .007
-        ctx.fillStyle = glint ? '#ffffff' : light > .78 ? '#c3e5ff' :
-          light > .5 ? '#83adfa' : light > .22 ? '#5479d8' : '#283f98'
-        ctx.globalAlpha = .68 - scatter*.55
+        ctx.fillStyle = glint ? '#ffffff' : light > .78 ? '#ffffff' :
+          light > .5 ? '#e8f4ff' : light > .22 ? '#c8dff0' : '#a0bdd4'
+        ctx.globalAlpha = .72 - scatter*.55
         const s = p.size
         ctx.fillRect(x+p.dx,y+p.dy,s,s)
         if (glint) {

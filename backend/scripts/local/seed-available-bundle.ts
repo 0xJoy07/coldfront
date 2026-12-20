@@ -1,3 +1,4 @@
+import "./environment.js";
 import { PutCommand } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../src/infrastructure/persistence/dynamodb/client.js";
 

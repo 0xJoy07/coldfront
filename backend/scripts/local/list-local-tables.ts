@@ -1,21 +1,10 @@
-import "dotenv/config";
-import { DynamoDBClient, ListTablesCommand } from "@aws-sdk/client-dynamodb";
-
-const endpoint = process.env.DYNAMODB_ENDPOINT ?? "http://localhost:8000";
-
-const client = new DynamoDBClient({
-  region: process.env.AWS_REGION ?? "ap-south-1",
-  endpoint,
-  maxAttempts: 1,
-  credentials: {
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID ?? "local",
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY ?? "local",
-  },
-});
+import "./environment.js";
+import { ListTablesCommand } from "@aws-sdk/client-dynamodb";
+import { client } from "../../src/infrastructure/persistence/dynamodb/client.js";
 
 async function main() {
   console.log("Connecting to DynamoDB Local...");
-  console.log("Endpoint:", endpoint);
+  console.log("Endpoint:", process.env.DYNAMODB_ENDPOINT);
 
   try {
     const result = await client.send(new ListTablesCommand({}), {
