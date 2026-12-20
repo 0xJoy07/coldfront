@@ -1,3 +1,4 @@
+import "../../scripts/local/environment.js";
 import { randomUUID } from "node:crypto";
 import { DeleteCommand, GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../src/infrastructure/persistence/dynamodb/client.js";
@@ -72,7 +73,8 @@ async function readNeed(id: string) {
   const result = await db.send(new GetCommand({ TableName: needTable, Key: { needId: id } }));
   return result.Item;
 }
-async function replayWinner(volunteerId: string, bundleId: string, targetNeedId: string, key: string, claimId: string) {
+async function replayWinner(volunteerId: string, bundleId: string, targetNeedId: string, key: string, claimId?: string) {
+  if (!claimId) throw new Error("Winning claim has no ID.");
   const result = await createClaim(volunteerId, regionId, { bundleId, needId: targetNeedId, idempotencyKey: key });
   if (!result.replayed || result.claim.claimId !== claimId) throw new Error("Idempotency retry did not return the original claim.");
 }

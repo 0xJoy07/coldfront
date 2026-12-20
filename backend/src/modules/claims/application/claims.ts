@@ -1,8 +1,6 @@
+import { queryIndex } from "../../../infrastructure/persistence/dynamodb/query.js";
 import { createHash, randomUUID } from "node:crypto";
-import {
-  GetCommand, PutCommand, QueryCommand, TransactWriteCommand,
-  type QueryCommandInput,
-} from "@aws-sdk/lib-dynamodb";
+import { GetCommand, TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../../infrastructure/persistence/dynamodb/client.js";
 import { badRequest, conflict, notFound } from "../../../shared/http/errors.js";
 
@@ -12,15 +10,15 @@ type Bundle = {
 };
 type Need = {
   needId: string; shelterId: string; regionId: string; category: "BLANKET" | "JACKET";
-  remainingQty: number; reservedQty: number; inTransitQty: number; deliveredQty: number;
+  requestedQty: number; remainingQty: number; reservedQty: number; inTransitQty: number; deliveredQty: number;
   priority: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL"; status: string; version: number;
   shelterNeedSk: string; regionCategoryStatus: string; priorityNeedSk: string; createdAt: string;
 };
-type Shelter = { shelterId: string; status: string; regionId: string };
 export type Claim = {
   claimId: string; bundleId: string; needId: string; shelterId: string;
   collectionPointId: string; volunteerId: string; quantity: number;
   status: "RESERVED" | "IN_TRANSIT" | "DELIVERED" | "CANCELLED";
+  reservedUntil?: string; expiredAt?: string;
   volunteerClaimSk: string; shelterClaimSk: string;
   bundleClaimSk: string; claimedAt: string; updatedAt: string;
 };
@@ -53,6 +51,16 @@ async function getReplay(key: string, hash: string): Promise<Claim | undefined> 
   return JSON.parse(record.responseBody) as Claim;
 }
 
+function checkDemand(need: Need, quantity: number) {
+  const { requestedQty, remainingQty, reservedQty, inTransitQty, deliveredQty, version } = need;
+  const committed = reservedQty + inTransitQty + deliveredQty;
+  if (![requestedQty, remainingQty, reservedQty, inTransitQty, deliveredQty, version, quantity, committed]
+      .every(n => Number.isSafeInteger(n) && n >= 0) || version < 1 || quantity < 1 ||
+      remainingQty !== Math.max(0, requestedQty - committed)) {
+    throw conflict("Inventory or shelter demand is inconsistent. Refresh before retrying.");
+  }
+}
+
 export async function createClaim(
   volunteerId: string,
   serviceRegionId: string,
@@ -70,17 +78,15 @@ export async function createClaim(
   if (replay) return { claim: replay, replayed: true };
 
   const [bundleResult, needResult] = await Promise.all([
-    db.send(new GetCommand({ TableName: bundleTable(), Key: { bundleId } })),
-    db.send(new GetCommand({ TableName: needTable(), Key: { needId } })),
+    db.send(new GetCommand({ TableName: bundleTable(), Key: { bundleId }, ConsistentRead: true })),
+    db.send(new GetCommand({ TableName: needTable(), Key: { needId }, ConsistentRead: true })),
   ]);
   const bundle = bundleResult.Item as Bundle | undefined;
   const need = needResult.Item as Need | undefined;
   if (!bundle) throw notFound("Inventory bundle was not found.");
   if (!need) throw notFound("Shelter need was not found.");
   if (bundle.status !== "AVAILABLE") throw conflict("This inventory bundle is no longer available.");
-  if (!Number.isSafeInteger(bundle.quantity) || bundle.quantity <= 0 || !Number.isSafeInteger(need.remainingQty) || need.remainingQty < 0) {
-    throw conflict("The bundle or shelter demand contains an invalid quantity.");
-  }
+  checkDemand(need, bundle.quantity);
   if (need.status !== "OPEN" || need.remainingQty <= 0) throw conflict("This shelter need is no longer open.");
   if (bundle.regionId !== serviceRegionId || need.regionId !== serviceRegionId || bundle.regionId !== need.regionId) {
     throw conflict("The bundle and shelter need must belong to your volunteer service region.");
@@ -88,14 +94,10 @@ export async function createClaim(
   if (bundle.category !== need.category) throw conflict("The bundle category does not match the shelter need.");
   if (bundle.quantity > need.remainingQty) throw conflict("The bundle quantity exceeds the shelter's remaining demand.");
 
-  const shelterResult = await db.send(new GetCommand({ TableName: shelterTable(), Key: { shelterId: need.shelterId } }));
-  const shelter = shelterResult.Item as Shelter | undefined;
-  if (!shelter || shelter.status !== "ACTIVE" || shelter.regionId !== need.regionId) {
-    throw conflict("The shelter is not active or its region no longer matches the need.");
-  }
 
   const claimId = randomUUID();
-  const now = new Date().toISOString();
+  const timestamp = Date.now();
+  const now = new Date(timestamp).toISOString();
   const remainingAfterClaim = need.remainingQty - bundle.quantity;
   const nextNeedStatus = remainingAfterClaim === 0 ? "FULFILLED" : "OPEN";
   const claim: Claim = {
@@ -103,6 +105,7 @@ export async function createClaim(
     collectionPointId: bundle.collectionPointId, volunteerId, quantity: bundle.quantity,
     status: "RESERVED", volunteerClaimSk: now + "#" + claimId,
     shelterClaimSk: now + "#" + claimId, bundleClaimSk: now + "#" + claimId,
+    reservedUntil: new Date(timestamp + 2 * 60 * 60 * 1000).toISOString(),
     claimedAt: now, updatedAt: now,
   };
   const idempotencyRecord = {
@@ -114,6 +117,12 @@ export async function createClaim(
   try {
     await db.send(new TransactWriteCommand({
       TransactItems: [
+        { ConditionCheck: {
+          TableName: shelterTable(), Key: { shelterId: need.shelterId },
+          ConditionExpression: "#status = :active AND regionId = :region",
+          ExpressionAttributeNames: { "#status": "status" },
+          ExpressionAttributeValues: { ":active": "ACTIVE", ":region": serviceRegionId },
+        } },
         { Update: {
           TableName: bundleTable(), Key: { bundleId },
           UpdateExpression: "SET #status = :reserved, activeClaimId = :claimId, reservedForNeedId = :needId, updatedAt = :now, regionCategoryStatus = :regionKey, statusBundleSk = :statusKey",
@@ -129,13 +138,13 @@ export async function createClaim(
         { Update: {
           TableName: needTable(), Key: { needId },
           UpdateExpression: "SET reservedQty = reservedQty + :qty, remainingQty = remainingQty - :qty, version = version + :one, updatedAt = :now, #status = :nextStatus, shelterNeedSk = :shelterSk, regionCategoryStatus = :regionKey",
-          ConditionExpression: "#status = :open AND version = :version AND remainingQty >= :qty AND category = :category AND regionId = :regionId",
+          ConditionExpression: "#status = :open AND version = :version AND remainingQty = :remaining AND shelterId = :shelter AND category = :category AND regionId = :regionId",
           ExpressionAttributeNames: { "#status": "status" },
           ExpressionAttributeValues: {
             ":qty": bundle.quantity, ":one": 1, ":now": now, ":nextStatus": nextNeedStatus,
             ":shelterSk": nextNeedStatus + "#" + need.category + "#" + needId,
             ":regionKey": need.regionId + "#" + need.category + "#" + nextNeedStatus,
-            ":open": "OPEN", ":version": need.version, ":category": bundle.category,
+            ":remaining": need.remainingQty, ":shelter": need.shelterId, ":open": "OPEN", ":version": need.version, ":category": bundle.category,
             ":regionId": serviceRegionId,
           },
         } },
@@ -162,30 +171,12 @@ export async function createClaim(
 }
 
 export async function listVolunteerClaims(volunteerId: string): Promise<Claim[]> {
-  const claims: Claim[] = [];
-  let cursor: QueryCommandInput["ExclusiveStartKey"];
-  do {
-    const result = await db.send(new QueryCommand({
-      TableName: claimsTable(), IndexName: "byVolunteer",
-      KeyConditionExpression: "volunteerId = :volunteerId",
-      ExpressionAttributeValues: { ":volunteerId": volunteerId },
-      ExclusiveStartKey: cursor,
-    }));
-    claims.push(...((result.Items ?? []) as Claim[]));
-    cursor = result.LastEvaluatedKey;
-  } while (cursor);
-  return claims.sort((a, b) => b.claimedAt.localeCompare(a.claimedAt));
+  const claims = await queryIndex<Claim>("byVolunteer", [volunteerId]);
+  return claims.sort((a, b) => b.claimedAt.localeCompare(a.claimedAt) || a.claimId.localeCompare(b.claimId));
 }
 
 
 type LifecycleOperation = "PICKUP" | "DELIVERY" | "CANCEL";
-type LifecycleNeed = Need & {
-  requestedQty: number;
-  reservedQty: number;
-  inTransitQty: number;
-  deliveredQty: number;
-  remainingQty: number;
-};
 type LifecycleBundle = Bundle & {
   activeClaimId?: string;
   reservedForNeedId?: string;
@@ -196,7 +187,7 @@ function lifecycleRequestHash(operation: LifecycleOperation, claimId: string): s
 }
 
 function lifecycleNeedStatus(
-  need: LifecycleNeed,
+  need: Need,
   reservedQty: number,
   inTransitQty: number,
   deliveredQty: number,
@@ -213,13 +204,14 @@ async function transitionClaim(
   claimIdInput: string,
   operation: LifecycleOperation,
   idempotencyKeyInput: string | undefined,
+  expiry = false,
 ): Promise<{ claim: Claim; replayed: boolean }> {
   if (typeof claimIdInput !== "string" || !claimIdInput.trim()) {
     throw badRequest("A valid claimId is required.");
   }
   const claimId = claimIdInput.trim();
   const keyPart = readIdempotencyKey(idempotencyKeyInput);
-  const idempotencyKey = volunteerId + "#" + operation + "#" + keyPart;
+  const idempotencyKey = volunteerId + "#" + (expiry ? "EXPIRE" : operation) + "#" + keyPart;
   const hash = lifecycleRequestHash(operation, claimId);
   const replay = await getReplay(idempotencyKey, hash);
   if (replay) return { claim: replay, replayed: true };
@@ -241,23 +233,18 @@ async function transitionClaim(
     })),
   ]);
   const bundle = bundleResult.Item as LifecycleBundle | undefined;
-  const need = needResult.Item as LifecycleNeed | undefined;
+  const need = needResult.Item as Need | undefined;
   if (!bundle || !need) throw conflict("The claim's inventory or shelter need no longer exists.");
   if (bundle.activeClaimId !== claimId || bundle.bundleId !== claim.bundleId ||
       bundle.reservedForNeedId !== claim.needId || bundle.quantity !== claim.quantity ||
       need.shelterId !== claim.shelterId) {
     throw conflict("The claim is no longer the active assignment for this bundle and need.");
   }
-  if (!Number.isSafeInteger(claim.quantity) || claim.quantity <= 0 ||
-      !Number.isSafeInteger(need.requestedQty) || need.requestedQty < 0 ||
-      !Number.isSafeInteger(need.remainingQty) || need.remainingQty < 0 ||
-      !Number.isSafeInteger(need.reservedQty) || need.reservedQty < 0 ||
-      !Number.isSafeInteger(need.inTransitQty) || need.inTransitQty < 0 ||
-      !Number.isSafeInteger(need.deliveredQty) || need.deliveredQty < 0 ||
-      !Number.isSafeInteger(need.version) || need.version < 1) {
-    throw conflict("The claim or shelter need contains invalid quantity or version data.");
-  }
+  checkDemand(need, claim.quantity);
 
+  const overdue = claim.reservedUntil && claim.reservedUntil <= new Date().toISOString();
+  if (expiry && !overdue) throw conflict("The reservation is not due for release.");
+  if (operation === "PICKUP" && overdue) throw conflict("The reservation has expired.");
   const expectedStatus = operation === "DELIVERY" ? "IN_TRANSIT" : "RESERVED";
   const nextStatus = operation === "PICKUP" ? "IN_TRANSIT"
     : operation === "DELIVERY" ? "DELIVERED" : "CANCELLED";
@@ -292,7 +279,8 @@ async function transitionClaim(
   const nextNeedStatus = lifecycleNeedStatus(need, reservedQty, inTransitQty, deliveredQty, remainingQty);
   const now = new Date().toISOString();
   const updatedClaim: Claim = {
-    ...claim,
+    ...claim, reservedUntil: undefined,
+    ...(expiry ? { expiredAt: now } : {}),
     status: nextStatus,
     updatedAt: now,
     ...(operation === "PICKUP" ? { pickedUpAt: now } : {}),
@@ -350,8 +338,11 @@ async function transitionClaim(
   const claimUpdate = {
     UpdateExpression: "SET #status = :nextStatus, updatedAt = :now" +
       (operation === "PICKUP" ? ", pickedUpAt = :now" : "") +
-      (operation === "DELIVERY" ? ", deliveredAt = :now" : ""),
-    ConditionExpression: "volunteerId = :volunteerId AND #status = :expectedStatus",
+      (operation === "DELIVERY" ? ", deliveredAt = :now" : "") +
+      (expiry ? ", expiredAt = :now" : "") + " REMOVE reservedUntil",
+    ConditionExpression: "volunteerId = :volunteerId AND #status = :expectedStatus" +
+      (expiry ? " AND reservedUntil <= :now" : operation === "PICKUP"
+        ? " AND (attribute_not_exists(reservedUntil) OR reservedUntil > :now)" : ""),
     ExpressionAttributeNames: { "#status": "status" },
     ExpressionAttributeValues: {
       ":nextStatus": nextStatus, ":now": now, ":volunteerId": volunteerId,
@@ -394,3 +385,6 @@ export const confirmDelivery = (
 export const cancelClaim = (
   volunteerId: string, claimId: string, idempotencyKey: string | undefined,
 ) => transitionClaim(volunteerId, claimId, "CANCEL", idempotencyKey);
+
+export const expireReservation = (volunteerId: string, claimId: string) =>
+  transitionClaim(volunteerId, claimId, "CANCEL", "expire-" + claimId, true);

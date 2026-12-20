@@ -10,6 +10,9 @@ import Overview from '@/components/dashboard/Overview'
 import Weather from '@/components/dashboard/Weather'
 import Operations from './Operations'
 
+import LiveOperations, { rolePages } from './LiveOperations'
+
+const demo = import.meta.env.VITE_DEMO_MODE === 'true'
 export const pages=[
   {href:routes.dashboard,label:'Overview',Icon:LayoutGrid},
   {href:routes.inventory,label:'Inventory',Icon:Package},
@@ -18,6 +21,7 @@ export const pages=[
   {href:routes.deliveries,label:'Deliveries',Icon:Truck},
   {href:routes.areas,label:'Areas',Icon:MapPin},
   {href:routes.reports,label:'Reports',Icon:ChartColumn},
+  {href:routes.reviews,label:'Applications',Icon:HouseHeart},
   {href:routes.settings,label:'Settings',Icon:Settings},
 ]
 
@@ -51,10 +55,11 @@ export default function Dashboard(){
     if(path===link.pathname)return
     history.pushState(null,"",link.pathname);setPath(link.pathname);window.scrollTo(0,0)
   }
-  const [data,setData]=useState<Data>(readData)
+  const [data,setData]=useState<Data>(()=>demo ? readData() : {bundles:[], needs:[]})
   const [message,setMessage]=useState('')
   useEffect(()=>setMessage(''),[path])
   useEffect(()=>{
+    if (!demo) return
     const refresh=()=>setData(readData())
     window.addEventListener('storage',refresh)
     return ()=>window.removeEventListener('storage',refresh)
@@ -87,7 +92,11 @@ export default function Dashboard(){
     </div>
   </main>
   if(profile.accountStatus!=='ACTIVE')return <main className="grid min-h-svh place-items-center p-6"><div className="panel max-w-lg text-center"><h1 className="font-hero text-3xl">Account unavailable</h1><p className="mt-3">This account is not currently active. Contact the Blanket Run administrator.</p><button className="action mt-5" onClick={handleSignOut}>Sign out</button></div></main>
-  const title=pages.find(p=>p.href===path)?.label??'Overview'
+  const allowed = rolePages[profile.role]
+  const visible = pages.filter(p => demo ? p.href !== routes.reviews :
+    p.href === routes.dashboard || p.href === routes.settings || allowed.includes(p.href))
+  const active = visible.find(p => p.href === path) ?? visible[0]
+  const title = active.label
   return <div onClick={navigate} className="workspace mx-auto min-h-svh max-w-[1460px] px-4 pb-24 pt-6 sm:px-8">
     <title>{title+' | COLDFRONT'}</title>
     <header className="flex flex-wrap items-center justify-between gap-4">
@@ -98,14 +107,15 @@ export default function Dashboard(){
     </header>
     <div className="mt-8 grid gap-6 lg:grid-cols-[210px_1fr]">
       <nav aria-label="Dashboard" className="relative flex flex-wrap gap-1 self-start rounded-3xl bg-[#17375e] p-3 text-white lg:sticky lg:top-6 lg:flex-col">
-        <WaterDrop path={path}/>
-        {pages.map(({href,label,Icon})=><a key={href} href={href} aria-current={path===href?'page':undefined}
+        <WaterDrop path={active.href}/>
+        {visible.map(({href,label,Icon})=><a key={href} href={href} aria-current={active.href===href?'page':undefined}
           className="relative flex items-center gap-2 rounded-2xl px-3 py-3 text-sm hover:text-sky-100"><Icon size={17}/>{label}</a>)}
       </nav>
       <motion.main key={path} initial={{opacity:0,y:10}} animate={{opacity:1,y:0}} className="grid min-w-0 content-start gap-5">
-        <div><p className="text-xs font-semibold uppercase tracking-widest">Kolkata · Demo workspace</p><h1 className="mt-1 font-hero text-4xl">{title}</h1></div>
+        <div><p className="text-xs font-semibold uppercase tracking-widest">{demo ? 'Demo workspace' : profile.serviceRegionId || 'Operations'}</p><h1 className="mt-1 font-hero text-4xl">{title}</h1></div>
         {message&&<p role="status">{message}</p>}
-        {path===routes.dashboard||path===routes.reports?<Overview path={path} data={data} role={profile.role}/>:
+        {!demo && path !== routes.settings ? <LiveOperations role={profile.role} path={active.href}/> :
+          path===routes.dashboard||path===routes.reports?<Overview path={path} data={data} role={profile.role}/>:
           path===routes.areas?<div className="grid gap-4 md:grid-cols-2">{areas.map(area=><div className="panel" key={area}>
             <FrostGlass/><h2>{area}</h2><Weather area={area}/>
             <p className="mt-4">Collection point · {total(data.bundles.filter(b=>b.area===area&&b.status==='Available'))} available items</p>
@@ -120,7 +130,7 @@ export default function Dashboard(){
             </form>
             <a href={routes.help}>Help center →</a><a href={routes.privacy}>Privacy policy →</a>
           </div>:<Operations path={path} data={data} save={save} role={profile.role}/>}
-        <div className="text-xs">Sample operations · Demo data is stored in this browser and is not yet connected to the live inventory API. Weather by <a className="underline" href="https://open-meteo.com/">Open-Meteo</a></div>
+        <div className="text-xs">{demo && 'Sample operations are stored in this browser.'} Weather by <a className="underline" href="https://open-meteo.com/">Open-Meteo</a></div>
       </motion.main>
     </div>
   </div>

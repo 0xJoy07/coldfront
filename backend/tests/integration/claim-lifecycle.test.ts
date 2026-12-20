@@ -1,8 +1,9 @@
+import "../../scripts/local/environment.js";
 import { randomUUID } from "node:crypto";
-import { DeleteCommand, GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../src/infrastructure/persistence/dynamodb/client.js";
 import {
-  cancelClaim, confirmDelivery, confirmPickup, createClaim,
+  cancelClaim, confirmDelivery, confirmPickup, createClaim, expireReservation,
 } from "../../src/modules/claims/application/claims.js";
 
 const runId = randomUUID();
@@ -177,7 +178,27 @@ async function main() {
       throw new Error("A cancelled bundle was not available for a new claim.");
     }
 
-    console.log("PASS: pickup, delivery, cancellation, reservation counters, bundle reuse, state guards and lifecycle idempotency.");
+    const { claimId, reservedUntil, claimedAt } = reclaimed;
+    if (!reservedUntil || Date.parse(reservedUntil) - Date.parse(claimedAt) !== 7200000) {
+      throw new Error("Expected a two-hour reservation.");
+    }
+    await expectConflict(expireReservation(reclaimerVolunteerId, claimId), "Early release");
+    await db.send(new UpdateCommand({
+      TableName: claimsTable, Key: { claimId }, UpdateExpression: "SET reservedUntil = :past",
+      ExpressionAttributeValues: { ":past": new Date(Date.now() - 1000).toISOString() },
+    }));
+    await expectConflict(confirmPickup(reclaimerVolunteerId, claimId, "late-" + runId), "Late pickup");
+    rememberKey(reclaimerVolunteerId, "EXPIRE", "expire-" + claimId);
+    const expired = await expireReservation(reclaimerVolunteerId, claimId);
+    const retry = await expireReservation(reclaimerVolunteerId, claimId);
+    const restored = await read(needTable, { needId: cancelNeedId });
+    const released = await read(bundleTable, { bundleId: cancelBundleId });
+    if (!expired.claim.expiredAt || !retry.replayed || restored?.remainingQty !== 10 ||
+        restored.reservedQty !== 0 || released?.status !== "AVAILABLE") {
+      throw new Error("Expired reservation did not release exactly once.");
+    }
+
+    console.log("PASS: expiry, pickup, delivery, cancellation, reservation counters, bundle reuse, state guards and lifecycle idempotency.");
   } finally {
     await cleanup();
     console.log("Cleaned up isolated claim lifecycle integration records.");

@@ -1,39 +1,16 @@
+import { queryIndex } from "../../../infrastructure/persistence/dynamodb/query.js";
 import { randomUUID } from "node:crypto";
-import { GetCommand, QueryCommand, TransactWriteCommand, type QueryCommandInput, type TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, TransactWriteCommand, type TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../../infrastructure/persistence/dynamodb/client.js";
 import { ApiError, badRequest, conflict } from "../../../shared/http/errors.js";
 import type { UserRole, UserProfile } from "../../users/application/user-profile.js";
 
-type Address = { line1: string; line2?: string; city: string; state: string; postalCode: string };
-type Location = { lat: number; lng: number };
-function text(value: unknown, field: string, max = 120): string {
-  if (typeof value !== "string" || value.trim().length < 1 || value.trim().length > max) {
-    throw badRequest(`${field} is required and must be at most ${max} characters.`);
-  }
-  return value.trim();
-}
-function addressValue(value: unknown): Address {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw badRequest("A complete organization address is required.");
-  const address = value as Record<string, unknown>;
-  return {
-    line1: text(address.line1, "address.line1", 120),
-    ...(typeof address.line2 === "string" && address.line2.trim() ? { line2: address.line2.trim().slice(0, 120) } : {}),
-    city: text(address.city, "address.city", 80), state: text(address.state, "address.state", 80),
-    postalCode: text(address.postalCode, "address.postalCode", 12),
-  };
-}
-function locationValue(value: unknown): Location {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw badRequest("A valid map location is required.");
-  const location = value as Record<string, unknown>;
-  const lat = location.lat; const lng = location.lng;
-  if (typeof lat !== "number" || typeof lng !== "number" ||
-      !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
-    throw badRequest("Location must contain valid latitude and longitude coordinates.");
-  }
-  return { lat, lng };
-}
+import { addressValue, locationValue, text } from "../../../shared/location.js";
 
 export async function submitOnboarding(userId: string, email: string, input: Record<string, unknown>): Promise<UserProfile> {
+  if (["accountStatus", "onboardingStatus", "organizationId", "reviewedBy", "userId"].some(key => key in input)) {
+    throw badRequest("Account and organization identifiers and approval status are assigned by the server.");
+  }
   const role = input.role;
   if (role !== "VOLUNTEER" && role !== "SHELTER_MANAGER" && role !== "COLLECTION_MANAGER") {
     throw badRequest("Choose Volunteer, Shelter or Collection Point as your account type.");
@@ -52,7 +29,7 @@ export async function submitOnboarding(userId: string, email: string, input: Rec
     ...(role === "VOLUNTEER" ? { serviceRegionId: regionId } : {}),
     createdAt: now, updatedAt: now,
   };
-  const existing = await db.send(new GetCommand({ TableName: tableName("users"), Key: { userId } }));
+  const existing = await db.send(new GetCommand({ ConsistentRead: true, TableName: tableName("users"), Key: { userId } }));
   if (existing.Item) throw conflict("Your profile has already been created.");
 
   const transactItems: NonNullable<TransactWriteCommandInput["TransactItems"]> = [];
@@ -105,19 +82,7 @@ export async function submitOnboarding(userId: string, email: string, input: Rec
 }
 
 export async function listPendingOnboarding() {
-  const applications: Record<string, unknown>[] = [];
-  let exclusiveStartKey: QueryCommandInput["ExclusiveStartKey"];
-  do {
-    const result = await db.send(new QueryCommand({
-      TableName: tableName("users"),
-      IndexName: "byOnboardingStatus",
-      KeyConditionExpression: "onboardingStatusPk = :status",
-      ExpressionAttributeValues: { ":status": "PENDING_REVIEW" },
-      ExclusiveStartKey: exclusiveStartKey,
-    }));
-    applications.push(...(result.Items ?? []));
-    exclusiveStartKey = result.LastEvaluatedKey;
-  } while (exclusiveStartKey);
+  const applications = await queryIndex<Record<string, unknown>>("byOnboardingStatus", ["PENDING_REVIEW"]);
   return applications.filter((item) =>
     item.role === "VOLUNTEER" || item.role === "SHELTER_MANAGER" || item.role === "COLLECTION_MANAGER"
   ).map((item) => ({
@@ -132,11 +97,11 @@ export async function reviewOnboarding(
   adminUserId: string, targetUserId: string, decision: "APPROVED" | "REJECTED",
 ): Promise<{ userId: string; onboardingStatus: string; accountStatus: string }> {
   if (adminUserId === targetUserId) throw new ApiError(403, "SELF_APPROVAL_NOT_ALLOWED", "Administrators cannot approve their own account.");
-  const result = await db.send(new GetCommand({ TableName: tableName("users"), Key: { userId: targetUserId } }));
+  const result = await db.send(new GetCommand({ ConsistentRead: true, TableName: tableName("users"), Key: { userId: targetUserId } }));
   const profile = result.Item as UserProfile | undefined;
   const reviewableRole = profile?.role === "VOLUNTEER" ||
     profile?.role === "SHELTER_MANAGER" || profile?.role === "COLLECTION_MANAGER";
-  if (!profile || !reviewableRole || profile.onboardingStatus !== "PENDING_REVIEW" ||
+  if (!profile || !reviewableRole || profile.accountStatus !== "PENDING_REVIEW" || profile.onboardingStatus !== "PENDING_REVIEW" ||
       (profile.role !== "VOLUNTEER" && !profile.organizationId)) {
     throw new ApiError(404, "ONBOARDING_NOT_FOUND", "A pending application was not found.");
   }
@@ -144,17 +109,27 @@ export async function reviewOnboarding(
   const approved = decision === "APPROVED";
   const now = new Date().toISOString();
   const transactItems: NonNullable<TransactWriteCommandInput["TransactItems"]> = [{
+    ConditionCheck: {
+      TableName: tableName("users"), Key: { userId: adminUserId },
+      ConditionExpression: "#role = :admin AND accountStatus = :active AND onboardingStatus = :approved",
+      ExpressionAttributeNames: { "#role": "role" },
+      ExpressionAttributeValues: { ":admin": "ADMIN", ":active": "ACTIVE", ":approved": "APPROVED" },
+    },
+  }, {
     Update: {
       TableName: tableName("users"), Key: { userId: targetUserId },
-      UpdateExpression: "SET accountStatus = :accountStatus, onboardingStatus = :onboardingStatus, onboardingStatusPk = :onboardingStatusPk, onboardingStatusSk = :onboardingStatusSk, updatedAt = :updatedAt",
+      ExpressionAttributeNames: { "#role": "role" },
+      UpdateExpression: "SET accountStatus = :accountStatus, onboardingStatus = :onboardingStatus, onboardingStatusPk = :onboardingStatusPk, onboardingStatusSk = :onboardingStatusSk, updatedAt = :updatedAt, reviewedAt = :updatedAt, reviewedBy = :reviewer",
       ExpressionAttributeValues: {
         ":accountStatus": approved ? "ACTIVE" : "DISABLED",
         ":onboardingStatus": decision, ":onboardingStatusPk": decision,
         ":onboardingStatusSk": `${now}#${targetUserId}`,
         ":updatedAt": now, ":pending": "PENDING_REVIEW",
-        ":pendingAccount": "PENDING_REVIEW",
+        ":reviewer": adminUserId, ":role": profile.role,
+        ...(profile.role === "VOLUNTEER" ? {} : { ":org": profile.organizationId }),
       },
-      ConditionExpression: "onboardingStatus = :pending AND accountStatus = :pendingAccount",
+      ConditionExpression: "#role = :role AND onboardingStatus = :pending AND accountStatus = :pending" +
+        (profile.role === "VOLUNTEER" ? "" : " AND organizationId = :org"),
     },
   }];
 
@@ -167,17 +142,24 @@ export async function reviewOnboarding(
       TableName: tableName(entityTable), Key: { [entityKey]: profile.organizationId },
       UpdateExpression: "SET #status = :status, #statusSk = :statusSk, updatedAt = :updatedAt",
       ExpressionAttributeNames: {
-        "#entityId": entityKey, "#status": "status",
+        "#owner": profile.role === "SHELTER_MANAGER" ? "contactUserId" : "managerId", "#status": "status",
         "#statusSk": profile.role === "SHELTER_MANAGER" ? "statusShelterSk" : "statusPointSk",
       },
       ExpressionAttributeValues: {
         ":status": status, ":statusSk": statusSortKey, ":updatedAt": now,
-        ":expectedStatus": profile.role === "SHELTER_MANAGER" ? "VERIFICATION_PENDING" : "INACTIVE",
+        ":owner": targetUserId, ":expectedStatus": profile.role === "SHELTER_MANAGER" ? "VERIFICATION_PENDING" : "INACTIVE",
       },
-      ConditionExpression: "attribute_exists(#entityId) AND #status = :expectedStatus",
+      ConditionExpression: "#owner = :owner AND #status = :expectedStatus",
     } });
   }
 
-  await db.send(new TransactWriteCommand({ TransactItems: transactItems }));
+  try {
+    await db.send(new TransactWriteCommand({ TransactItems: transactItems }));
+  } catch (error) {
+    if (error instanceof Error && error.name === "TransactionCanceledException") {
+      throw conflict("Review could not be saved. Reload the application and verify your permissions.");
+    }
+    throw error;
+  }
   return { userId: targetUserId, onboardingStatus: decision, accountStatus: approved ? "ACTIVE" : "DISABLED" };
 }

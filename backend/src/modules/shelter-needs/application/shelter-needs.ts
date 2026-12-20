@@ -1,5 +1,6 @@
+import { queryIndex } from "../../../infrastructure/persistence/dynamodb/query.js";
 import { randomUUID } from "node:crypto";
-import { GetCommand, PutCommand, QueryCommand, UpdateCommand, type QueryCommandInput } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../../infrastructure/persistence/dynamodb/client.js";
 import { ApiError, badRequest, conflict, notFound } from "../../../shared/http/errors.js";
 import { getOwnedShelter, listShelters } from "../../shelters/application/shelters.js";
@@ -61,19 +62,11 @@ export async function createShelterNeed(managerId: string, input: Record<string,
 }
 export async function listShelterNeeds(managerId: string, shelterId?: string): Promise<ShelterNeed[]> {
   const shelters = shelterId ? [await getOwnedShelter(managerId, shelterId)] : await listShelters(managerId);
-  const groups = await Promise.all(shelters.map(async (shelter) => {
-    const items: ShelterNeed[] = []; let cursor: QueryCommandInput["ExclusiveStartKey"];
-    do {
-      const result = await db.send(new QueryCommand({ TableName: tableName("shelter-needs"), IndexName: "byShelterAndStatus",
-        KeyConditionExpression: "shelterId = :shelterId", ExpressionAttributeValues: { ":shelterId": shelter.shelterId }, ExclusiveStartKey: cursor }));
-      items.push(...((result.Items ?? []) as ShelterNeed[])); cursor = result.LastEvaluatedKey;
-    } while (cursor);
-    return items;
-  }));
-  return groups.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const items = await queryIndex<ShelterNeed>("byShelterAndStatus", shelters.map(s => s.shelterId));
+  return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.needId.localeCompare(b.needId));
 }
 export async function getOwnedShelterNeed(managerId: string, needId: string): Promise<ShelterNeed> {
-  const result = await db.send(new GetCommand({ TableName: tableName("shelter-needs"), Key: { needId } }));
+  const result = await db.send(new GetCommand({ ConsistentRead: true, TableName: tableName("shelter-needs"), Key: { needId } }));
   const need = result.Item as ShelterNeed | undefined;
   if (!need) throw notFound("Shelter need was not found.");
   await getOwnedShelter(managerId, need.shelterId);

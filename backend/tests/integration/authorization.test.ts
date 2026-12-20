@@ -1,3 +1,4 @@
+import "../../scripts/local/environment.js";
 import { randomUUID } from "node:crypto";
 import { DeleteCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../src/infrastructure/persistence/dynamodb/client.js";
@@ -22,7 +23,7 @@ function event(method: string, path: string, userId: string): HttpApiEvent {
       requestId: `security-${suffix}`,
       stage: "$default",
       http: { method, path },
-      authorizer: { jwt: { claims: { sub: userId, email: "security-test@example.test", email_verified: "true" } } },
+      authorizer: { jwt: { claims: { token_use: "id", exp: String(Math.floor(Date.now() / 1000) + 300), sub: userId, email: "security-test@example.test", email_verified: "true" } } },
     },
   } as HttpApiEvent;
 }

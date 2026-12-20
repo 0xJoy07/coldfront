@@ -2,9 +2,9 @@ import { allocateCandidates, type BundleMatch } from "../../src/modules/matching
 
 function candidate(overrides: Partial<BundleMatch> & Pick<BundleMatch, "bundleId" | "needId" | "quantity" | "remainingNeed">): BundleMatch {
   return {
-    bundleId: overrides.bundleId, collectionPointId: "cp-1", needId: overrides.needId,
+    collectionPointId: "cp-1",
     shelterId: "shelter-" + overrides.needId, shelterName: "Test Shelter",
-    category: "BLANKET", quantity: overrides.quantity, remainingNeed: overrides.remainingNeed,
+    category: "BLANKET",
     priority: "MEDIUM", distanceKm: 5, ...overrides,
   };
 }
@@ -32,5 +32,12 @@ const independentNeeds = allocateCandidates([
   candidate({ bundleId: "bundle-d", needId: "need-d", quantity: 6, remainingNeed: 6 }),
 ]);
 assert(independentNeeds.length === 2, "Independent demand may receive separate bundles.");
+
+const valid = candidate({ bundleId: "valid", needId: "target", remainingNeed: 10, quantity: 2 });
+for (const invalid of [{ remainingNeed: NaN }, { distanceKm: -1 }, { quantity: 1.5 }]) {
+  assert(allocateCandidates([{ ...valid, ...invalid }]).length === 0, "Skip inconsistent candidates.");
+}
+const tied = [valid, { ...valid, bundleId: "another" }];
+assert(allocateCandidates(tied)[0].bundleId === allocateCandidates(tied.reverse())[0].bundleId, "Stable tie break.");
 
 console.log("Matching allocation tests passed: no aggregate over-allocation, no duplicate bundle assignment, priority preserved.");

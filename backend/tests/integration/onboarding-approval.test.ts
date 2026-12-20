@@ -1,5 +1,7 @@
+import "../../scripts/local/environment.js";
+import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { DeleteCommand } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 import { db, tableName } from "../../src/infrastructure/persistence/dynamodb/client.js";
 import { handler } from "../../src/interfaces/http/lambda.handler.js";
 import type { HttpApiEvent } from "../../src/shared/http/types.js";
@@ -7,6 +9,7 @@ import { getProfile } from "../../src/modules/users/application/user-profile.js"
 import { listPendingOnboarding, reviewOnboarding, submitOnboarding } from "../../src/modules/onboarding/application/submit-onboarding.js";
 
 const suffix = randomUUID();
+const adminId = "admin-" + suffix;
 const approvedId = `volunteer-approved-${suffix}`;
 const rejectedId = `volunteer-rejected-${suffix}`;
 
@@ -16,7 +19,7 @@ function event(method: string, path: string, userId: string): HttpApiEvent {
     requestContext: {
       requestId: `onboarding-${suffix}`, stage: "$default",
       http: { method, path },
-      authorizer: { jwt: { claims: { sub: userId, email: "volunteer-test@example.test", email_verified: "true" } } },
+      authorizer: { jwt: { claims: { token_use: "id", exp: String(Math.floor(Date.now() / 1000) + 300), sub: userId, email: "volunteer-test@example.test", email_verified: "true" } } },
     },
   } as HttpApiEvent;
 }
@@ -24,6 +27,7 @@ function event(method: string, path: string, userId: string): HttpApiEvent {
 async function main() {
   const table = tableName("users");
   try {
+    await db.send(new PutCommand({ TableName: table, Item: { userId: adminId, role: "ADMIN", accountStatus: "ACTIVE", onboardingStatus: "APPROVED" } }));
     const approvedApplication = await submitOnboarding(approvedId, "approved-volunteer@example.test", {
       role: "VOLUNTEER", displayName: "Volunteer Approval Test", regionId: "KOLKATA-CENTRAL",
     });
@@ -50,13 +54,14 @@ async function main() {
       throw new Error("Pending volunteer applications must appear in the administrator queue.");
     }
 
-    const approval = await reviewOnboarding("security-admin", approvedId, "APPROVED");
+    await assert.rejects(reviewOnboarding(rejectedId, approvedId, "APPROVED"), { statusCode: 409 });
+    const approval = await reviewOnboarding(adminId, approvedId, "APPROVED");
     const approvedProfile = await getProfile(approvedId);
     if (approval.accountStatus !== "ACTIVE" || approvedProfile?.onboardingStatus !== "APPROVED") {
       throw new Error("Admin approval did not activate the volunteer.");
     }
 
-    const rejection = await reviewOnboarding("security-admin", rejectedId, "REJECTED");
+    const rejection = await reviewOnboarding(adminId, rejectedId, "REJECTED");
     const rejectedProfile = await getProfile(rejectedId);
     if (rejection.accountStatus !== "DISABLED" || rejectedProfile?.onboardingStatus !== "REJECTED") {
       throw new Error("Admin rejection did not disable the volunteer.");
@@ -64,7 +69,7 @@ async function main() {
 
     console.log("Volunteer onboarding approval tests passed: pending by default, protected routes denied, admin queue includes volunteers, approval activates and rejection disables.");
   } finally {
-    await Promise.all([approvedId, rejectedId].map((userId) =>
+    await Promise.all([approvedId, rejectedId, adminId].map((userId) =>
       db.send(new DeleteCommand({ TableName: table, Key: { userId } }))
     ));
   }

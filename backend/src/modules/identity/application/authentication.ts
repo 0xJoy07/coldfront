@@ -16,7 +16,7 @@ function requiredText(value: unknown, field: string, max = 100): string {
 }
 function tokenResponse(result: Record<string, unknown>) {
   const auth = result.AuthenticationResult as Record<string, unknown> | undefined;
-  if (!auth?.IdToken || !auth.AccessToken) throw new ApiError(403, "AUTH_CHALLENGE_REQUIRED", "This account requires an additional sign-in step that is not enabled in this version.");
+  if (typeof auth?.IdToken !== "string" || typeof auth.AccessToken !== "string") throw new ApiError(403, "AUTH_CHALLENGE_REQUIRED", "This account requires an additional sign-in step that is not enabled in this version.");
   return {
     idToken: auth.IdToken, accessToken: auth.AccessToken, refreshToken: auth.RefreshToken,
     expiresIn: auth.ExpiresIn, tokenType: auth.TokenType,
@@ -45,19 +45,28 @@ export async function resendConfirmation(input: Record<string, unknown>) {
   return { sent: true };
 }
 export async function login(input: Record<string, unknown>) {
+  if (input.session !== undefined) {
+    const code = requiredText(input.code, "code", 6);
+    if (!/^\d{6}$/.test(code)) throw badRequest("Enter the six-digit authenticator code.");
+    return tokenResponse(await cognitoRequest("RespondToAuthChallenge", {
+      ChallengeName: "SOFTWARE_TOKEN_MFA", Session: requiredText(input.session, "session", 8192),
+      ChallengeResponses: { USERNAME: requiredText(input.username, "username", 254), SOFTWARE_TOKEN_MFA_CODE: code },
+    }));
+  }
+  const email = emailValue(input.email);
   const result = await cognitoRequest("InitiateAuth", {
     AuthFlow: "USER_PASSWORD_AUTH",
-    AuthParameters: { USERNAME: emailValue(input.email), PASSWORD: passwordValue(input.password) },
+    AuthParameters: { USERNAME: email, PASSWORD: passwordValue(input.password) },
   });
+  if (result.ChallengeName === "SOFTWARE_TOKEN_MFA" && typeof result.Session === "string") {
+    const params = result.ChallengeParameters as Record<string, string> | undefined;
+    return { challenge: result.ChallengeName, session: result.Session, username: params?.USERNAME ?? email };
+  }
   return tokenResponse(result);
 }
 export async function refreshSession(input: Record<string, unknown>) {
   const refreshToken = requiredText(input.refreshToken, "refreshToken", 8192);
-  const result = await cognitoRequest("InitiateAuth", {
-    AuthFlow: "REFRESH_TOKEN_AUTH", AuthParameters: { REFRESH_TOKEN: refreshToken },
-  });
-  const tokens = tokenResponse(result);
-  return { ...tokens, refreshToken: undefined };
+  return tokenResponse(await cognitoRequest("GetTokensFromRefreshToken", { RefreshToken: refreshToken }));
 }
 export async function startPasswordReset(input: Record<string, unknown>) {
   await cognitoRequest("ForgotPassword", { Username: emailValue(input.email) });

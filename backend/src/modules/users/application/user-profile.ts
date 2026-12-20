@@ -14,15 +14,15 @@ export type UserProfile = {
   serviceRegionId?: string; createdAt: string; updatedAt: string;
 };
 
+function profileView({ reviewedBy, reviewedAt, ...profile }: Record<string, unknown>): UserProfile {
+  return profile as UserProfile;
+}
+
 export async function getProfile(userId: string): Promise<UserProfile | undefined> {
-  const result = await db.send(new GetCommand({ TableName: tableName("users"), Key: { userId } }));
-  return result.Item as UserProfile | undefined;
+  const result = await db.send(new GetCommand({ ConsistentRead: true, TableName: tableName("users"), Key: { userId } }));
+  return result.Item && profileView(result.Item);
 }
-export async function currentProfile(event: HttpApiEvent): Promise<UserProfile | undefined> {
-  const identity = requireAuth(event);
-  return getProfile(identity.userId);
-}
-export async function requireActiveProfile(event: HttpApiEvent, roles?: readonly UserRole[]): Promise<UserProfile> {
+export async function requireActiveProfile(event: HttpApiEvent, role: UserRole): Promise<UserProfile> {
   const identity = requireAuth(event);
   const profile = await getProfile(identity.userId);
   if (!profile) throw notFound("Complete onboarding to create your user profile.");
@@ -30,10 +30,13 @@ export async function requireActiveProfile(event: HttpApiEvent, roles?: readonly
     throw forbidden(profile.accountStatus === "PENDING_REVIEW"
       ? "Your account is awaiting administrator approval." : "Your account is disabled.");
   }
-  if (roles && !roles.includes(profile.role)) throw forbidden("Your account role cannot access this resource.");
+  if (profile.onboardingStatus !== "APPROVED" || profile.role !== role) throw forbidden("Your account role cannot access this resource.");
   return profile;
 }
 export async function updateProfile(userId: string, input: Record<string, unknown>): Promise<UserProfile> {
+  if (Object.keys(input).some(key => key !== "displayName" && key !== "phone")) {
+    throw badRequest("Only displayName and phone can be updated.");
+  }
   const updates: string[] = [];
   const names: Record<string, string> = {};
   const values: Record<string, unknown> = {
@@ -61,7 +64,10 @@ export async function updateProfile(userId: string, input: Record<string, unknow
     ExpressionAttributeNames: names, ExpressionAttributeValues: values,
     ConditionExpression: "attribute_exists(userId) AND accountStatus <> :disabled",
     ReturnValues: "ALL_NEW",
-  }));
+  })).catch(error => {
+    if (error.name === "ConditionalCheckFailedException") throw forbidden("Profile updates are unavailable.");
+    throw error;
+  });
   if (!result.Attributes) throw new ApiError(404, "PROFILE_NOT_FOUND", "User profile was not found.");
-  return result.Attributes as UserProfile;
+  return profileView(result.Attributes);
 }

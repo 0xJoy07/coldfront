@@ -5,15 +5,15 @@ import { hasSession } from '@/lib/auth'
 const info = {
   [routes.privacy]: ['Privacy policy',
     'Blanket Run uses Amazon Cognito for account registration, email verification and sign-in. Verified account identity is used by the backend to access your profile and role in DynamoDB.',
-    'The current browser application keeps short-lived Cognito tokens in session storage for the duration of the tab session. Sign out revokes the Cognito session and clears locally stored tokens. Do not share your credentials.',
-    'The current dashboard inventory, shelter-needs and matching workspace still uses sample data stored in this browser. Those demo operations do not reserve or dispatch real supplies. Weather requests use Open-Meteo; hosting and authentication providers may process standard connection metadata.'],
+    'The current browser application keeps short-lived Cognito tokens in session storage for the duration of the tab session. Sign out clears local tokens and requests global sign-out from Cognito. Do not share your credentials.',
+    'Dashboard actions use the configured API unless the workspace is marked Demo. Demo operations stay in this browser. Weather requests use Open-Meteo; hosting and authentication providers may process standard connection metadata.'],
   [routes.terms]: ['Terms of use',
     'Use Blanket Run only with accurate account and organization information. Shelter and collection-point registrations require administrator review before their records become operational.',
-    'Until inventory, matching, claims and delivery APIs are connected, dashboard operational changes are sample data only. Do not rely on them to arrange real pickups, deliveries or emergency assistance.'],
+    'Check the location and quantity before reserving supplies. Confirm pickup and delivery only after the physical handoff.'],
   [routes.help]: ['Help center',
     'Create an account with a verified email address, then choose Volunteer, Shelter or Collection Point during onboarding. All three account types require administrator approval before accessing operational features.',
     'All applicants remain pending until an administrator reviews the application. Shelter and collection-point applicants should also enter their actual service region, address and map coordinates.',
-    'Inventory, shelter needs, matches and deliveries are currently preview workflows using sample browser data. They will be connected to the live API in subsequent implementation steps.'],
+    'Volunteers can reserve matches and track pickup deadlines in Deliveries. Managers can publish inventory or needs at approved locations. Administrators review applications after signing in.'],
 }
 export default function Information(){
   const [title,...paragraphs]=info[path as keyof typeof info] ?? ['Page not found','Check the address or return home.']

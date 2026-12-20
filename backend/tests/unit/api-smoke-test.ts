@@ -46,6 +46,12 @@ async function main() {
   const unauthenticated = await handler(event("GET", "/v1/me"));
   assert.equal(unauthenticated.statusCode, 401);
 
+  assert.equal(health.headers["cache-control"], "no-store");
+  const claims = { sub: "test", exp: String(Math.floor(Date.now() / 1000) + 60), token_use: "id" };
+  for (const invalid of [{ ...claims, exp: "1" }, { ...claims, token_use: "access" }, { sub: "test" }]) {
+    assert.equal((await handler(event("GET", "/v1/me", { claims: invalid }))).statusCode, 401);
+  }
+
   const invalidRegistration = await handler(event("POST", "/v1/auth/register", {
     contentType: "application/json", body: {},
   }));
@@ -54,7 +60,7 @@ async function main() {
 
   const unverifiedOnboarding = await handler(event("POST", "/v1/onboarding", {
     contentType: "application/json",
-    claims: { sub: "cognito-user-123", email: "volunteer@example.test", email_verified: "false" },
+    claims: { token_use: "id", exp: String(Math.floor(Date.now() / 1000) + 300), sub: "cognito-user-123", email: "volunteer@example.test", email_verified: "false" },
     body: { role: "VOLUNTEER", displayName: "Test Volunteer", regionId: "KOLKATA-CENTRAL" },
   }));
   assert.equal(unverifiedOnboarding.statusCode, 400);
@@ -62,7 +68,7 @@ async function main() {
 
   const forbiddenRole = await handler(event("POST", "/v1/onboarding", {
     contentType: "application/json",
-    claims: { sub: "cognito-user-123", email: "volunteer@example.test", email_verified: "true" },
+    claims: { token_use: "id", exp: String(Math.floor(Date.now() / 1000) + 300), sub: "cognito-user-123", email: "volunteer@example.test", email_verified: "true" },
     body: { role: "ADMIN", displayName: "Test User", regionId: "KOLKATA-CENTRAL" },
   }));
   assert.equal(forbiddenRole.statusCode, 400);

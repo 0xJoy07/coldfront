@@ -1,3 +1,4 @@
+import "../../scripts/local/environment.js";
 import { findMatches, type ItemCategory } from "../../src/modules/matching/application/find-matches.js";
 
 declare const process: {
@@ -22,6 +23,7 @@ async function main() {
 
   const matches = await findMatches({ regionId, categories, maxDistanceKm });
 
+  if (!matches.length && process.env.EXPECT_MATCHES === "true") throw new Error("Seeded fixtures produced no matches.");
   if (matches.length === 0) {
     console.log("No matching bundles found. Check availability, need quantities, category, region and distance.");
     return;
