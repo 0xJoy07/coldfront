@@ -72,9 +72,11 @@ async function main() {
       throw new Error("Admin rejection did not disable the volunteer.");
     }
 
+    // Both competing decisions must be made by a real, seeded administrator.
+    // The target application's conditional update is what should reject the loser.
     const concurrentReviews = await Promise.allSettled([
-      reviewOnboarding("security-admin-a", racedId, "APPROVED"),
-      reviewOnboarding("security-admin-b", racedId, "REJECTED"),
+      reviewOnboarding(adminId, racedId, "APPROVED"),
+      reviewOnboarding(adminId, racedId, "REJECTED"),
     ]);
     const successfulReviews = concurrentReviews.filter((result) => result.status === "fulfilled");
     const failedReview = concurrentReviews.find((result) => result.status === "rejected");
